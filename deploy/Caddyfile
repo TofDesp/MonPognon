@@ -1,0 +1,6 @@
+# /etc/caddy/Caddyfile — HTTPS automatique (Let's Encrypt)
+# Remplacez pognon.mondomaine.fr par votre (sous-)domaine pointant vers le VPS.
+pognon.mondomaine.fr {
+    encode gzip
+    reverse_proxy 127.0.0.1:8090
+}

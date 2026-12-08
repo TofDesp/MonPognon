@@ -1,0 +1,17 @@
+# /etc/systemd/system/monpognon.service
+[Unit]
+Description=Mon Pognon (PocketBase)
+After=network.target
+
+[Service]
+Type=simple
+User=monpognon
+Group=monpognon
+WorkingDirectory=/opt/monpognon
+ExecStart=/opt/monpognon/pocketbase serve --http 127.0.0.1:8090
+Restart=always
+RestartSec=5
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

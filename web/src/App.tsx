@@ -1,0 +1,68 @@
+import { useEffect, useState } from "react";
+import { BookOpen, CalendarClock, LayoutDashboard, ListChecks, Settings, Wallet } from "lucide-react";
+import { pb } from "./pb";
+import { StoreProvider } from "./store";
+import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import ComptePage from "./pages/Compte";
+import Rapprochement from "./pages/Rapprochement";
+import BudgetPage from "./pages/BudgetPage";
+import Referentiels from "./pages/Referentiels";
+import Parametres from "./pages/Parametres";
+
+type Page = "accueil" | "compte" | "rapprochement" | "budget" | "referentiels" | "parametres";
+const NAV: { id: Page; label: string; icon: any }[] = [
+  { id: "accueil", label: "Accueil", icon: LayoutDashboard },
+  { id: "compte", label: "Écritures", icon: Wallet },
+  { id: "budget", label: "Budget", icon: CalendarClock },
+  { id: "rapprochement", label: "Rapprocher", icon: ListChecks },
+  { id: "referentiels", label: "Référentiels", icon: BookOpen },
+  { id: "parametres", label: "Paramètres", icon: Settings },
+];
+
+function lireHash(): { page: Page; compte: string } {
+  const [p, c] = window.location.hash.replace(/^#\/?/, "").split("/");
+  return { page: (NAV.some((n) => n.id === p) ? p : "accueil") as Page, compte: c || "" };
+}
+
+export default function App() {
+  const [logged, setLogged] = useState(pb.authStore.isValid);
+  const [route, setRoute] = useState(lireHash());
+
+  useEffect(() => {
+    const h = () => setRoute(lireHash());
+    window.addEventListener("hashchange", h);
+    const off = pb.authStore.onChange(() => setLogged(pb.authStore.isValid));
+    if (pb.authStore.isValid) pb.collection("users").authRefresh().catch(() => pb.authStore.clear());
+    return () => { window.removeEventListener("hashchange", h); off(); };
+  }, []);
+
+  const go = (page: Page, compte = route.compte) => { window.location.hash = `/${page}${compte ? "/" + compte : ""}`; };
+
+  if (!logged) return <Login onLogged={() => setLogged(true)} />;
+
+  const user: any = pb.authStore.record;
+  return (
+    <StoreProvider key={user?.id}>
+      <div className="app">
+        <nav className="nav">
+          <div className="marque"><img src="/icon.svg" alt="" width={28} height={28} /> <span>Mon Pognon</span></div>
+          {NAV.map((n) => (
+            <button key={n.id} className={route.page === n.id ? "on" : ""} onClick={() => go(n.id)}>
+              <n.icon size={20} /><span>{n.label}</span>
+            </button>
+          ))}
+          <div className="nav-user">{user?.name || user?.email}</div>
+        </nav>
+        <main>
+          {route.page === "accueil" && <Dashboard ouvrirCompte={(id) => go("compte", id)} />}
+          {route.page === "compte" && <ComptePage compteId={route.compte} setCompteId={(id) => go("compte", id)} />}
+          {route.page === "rapprochement" && <Rapprochement compteId={route.compte} setCompteId={(id) => go("rapprochement", id)} />}
+          {route.page === "budget" && <BudgetPage />}
+          {route.page === "referentiels" && <Referentiels />}
+          {route.page === "parametres" && <Parametres onLogout={() => { pb.authStore.clear(); window.location.hash = ""; }} />}
+        </main>
+      </div>
+    </StoreProvider>
+  );
+}
