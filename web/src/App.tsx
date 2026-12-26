@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BookOpen, CalendarClock, LayoutDashboard, ListChecks, Settings, Wallet } from "lucide-react";
 import { pb } from "./pb";
 import { StoreProvider } from "./store";
+import { Touche } from "./components/ui";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import ComptePage from "./pages/Compte";
@@ -47,16 +48,17 @@ export default function App() {
       <div className="app">
         <nav className="nav">
           <div className="marque"><img src="/icon.svg" alt="" width={28} height={28} /> <span>Mon Pognon</span></div>
-          {NAV.map((n) => (
-            <button key={n.id} className={route.page === n.id ? "on" : ""} onClick={() => go(n.id)}>
-              <n.icon size={20} /><span>{n.label}</span>
+          {NAV.map((n, idx) => (
+            <button key={n.id} accessKey={String(idx + 1)} title={`${n.label} (Alt+${idx + 1})`}
+              className={route.page === n.id ? "on" : ""} onClick={() => go(n.id)}>
+              <n.icon size={20} /><span>{n.label}</span><Touche lettre={String(idx + 1)} />
             </button>
           ))}
           <div className="nav-user">{user?.name || user?.email}</div>
         </nav>
         <main>
           {route.page === "accueil" && <Dashboard ouvrirCompte={(id) => go("compte", id)} />}
-          {route.page === "compte" && <ComptePage compteId={route.compte} setCompteId={(id) => go("compte", id)} />}
+          {route.page === "compte" && <ComptePage compteId={route.compte} />}
           {route.page === "rapprochement" && <Rapprochement compteId={route.compte} setCompteId={(id) => go("rapprochement", id)} />}
           {route.page === "budget" && <BudgetPage />}
           {route.page === "referentiels" && <Referentiels />}

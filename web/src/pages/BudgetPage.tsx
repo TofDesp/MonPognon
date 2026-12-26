@@ -3,7 +3,7 @@ import { Check, Plus, Repeat } from "lucide-react";
 import { addMonths, api, Budget, centsToInput, debutDeMois, dFr, errMsg, MOIS, Occurrence, parseEuros, pb, today } from "../pb";
 import { useStore } from "../store";
 import EcritureForm from "../components/EcritureForm";
-import { Erreur, Field, Icone, Modal, Montant, Vide } from "../components/ui";
+import { Erreur, Field, Icone, Modal, Montant, Touche, Vide } from "../components/ui";
 
 function Realiser({ occ, budget, onClose, onDone }: { occ: Occurrence; budget?: Budget; onClose: () => void; onDone: () => void }) {
   const [date, setDate] = useState(occ.date_prevue.slice(0, 10));
@@ -25,7 +25,7 @@ function Realiser({ occ, budget, onClose, onDone }: { occ: Occurrence; budget?: 
         <Field label={occ.debit ? "Montant débité (€)" : "Montant crédité (€)"}><input inputMode="decimal" value={m} onChange={(e) => setM(e.target.value)} autoFocus /></Field>
       </div>
       <Erreur msg={err} />
-      <div className="actions"><span className="spacer" /><button className="btn ghost" onClick={onClose}>Annuler</button><button className="btn primary" onClick={go}><Check size={16} /> Créer l'écriture</button></div>
+      <div className="actions"><span className="spacer" /><button className="btn ghost" accessKey="a" title="Annuler (Alt+A)" onClick={onClose}>Annuler<Touche lettre="A" /></button><button className="btn primary" accessKey="s" title="Créer l'écriture (Alt+S)" onClick={go}><Check size={16} /> Créer l'écriture<Touche lettre="S" /></button></div>
     </Modal>
   );
 }
@@ -81,7 +81,7 @@ export default function BudgetPage() {
             </select>
             <label className="check"><input type="checkbox" checked={voirRealisees} onChange={(e) => setVoirRealisees(e.target.checked)} /> Réalisées</label>
           </>}
-          <button className="btn primary" onClick={() => setEdit({})}><Plus size={16} /> Budget</button>
+          <button className="btn primary" accessKey="n" title="Nouvelle écriture de budget (Alt+N)" onClick={() => setEdit({})}><Plus size={16} /> Budget<Touche lettre="N" /></button>
         </div>
       </div>
 
@@ -106,7 +106,7 @@ export default function BudgetPage() {
                         </span>
                         <Montant cents={o.credit - o.debit} />
                         {o.realisee ? <span className="ok" title="Réalisée"><Check size={16} /></span>
-                          : peutEcrire(o.compte) && <button className="btn small" onClick={() => setReal(o)}>Réaliser</button>}
+                          : peutEcrire(o.compte) && <button className="btn small" accessKey="r" title="Réaliser (Alt+R)" onClick={() => setReal(o)}>Réaliser<Touche lettre="R" /></button>}
                       </li>
                     );
                   })}

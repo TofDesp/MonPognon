@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Lock, Pencil, Plus, Unlock } from "lucide-react";
 import { api, centsToInput, dFr, dIso, Ecriture, errMsg, euros, parseEuros, pb, Releve, toPbDate } from "../pb";
 import { useStore } from "../store";
-import { Erreur, Field, Modal, Montant, Sel, Vide } from "../components/ui";
+import { Erreur, Field, Modal, Montant, Sel, Touche, Vide } from "../components/ui";
 
 const lendemain = (iso: string) => new Date(Date.parse(iso + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
 
@@ -59,8 +59,8 @@ function ReleveForm({ compteId, initial, precedent, onClose, onSaved }: {
           } catch (e) { setErr(errMsg(e)); }
         }}>Supprimer</button>}
         <span className="spacer" />
-        <button className="btn ghost" onClick={onClose}>Annuler</button>
-        <button className="btn primary" onClick={save}>Enregistrer</button>
+        <button className="btn ghost" accessKey="a" title="Annuler (Alt+A)" onClick={onClose}>Annuler<Touche lettre="A" /></button>
+        <button className="btn primary" accessKey="s" title="Enregistrer (Alt+S)" onClick={save}>Enregistrer<Touche lettre="S" /></button>
       </div>
     </Modal>
   );
@@ -132,8 +132,8 @@ export default function Rapprochement({ compteId, setCompteId }: { compteId: str
         <Sel value={relId} onChange={setRelId} vide={releves.length ? false : "Aucun relevé"}
           options={releves.map((r) => ({ value: r.id, label: `N° ${r.numero} — ${dFr(r.date_debut)} au ${dFr(r.date_fin)}${r.rapproche ? " ✓" : ""}` }))} />
         <div className="tools">
-          {rel && !rel.rapproche && <button className="icon-btn" title="Modifier le relevé" onClick={() => setForm("edit")}><Pencil size={18} /></button>}
-          <button className="btn" onClick={() => setForm("new")}><Plus size={16} /> Relevé</button>
+          {rel && !rel.rapproche && <button className="icon-btn" accessKey="m" title="Modifier le relevé (Alt+M)" onClick={() => setForm("edit")}><Pencil size={18} /></button>}
+          <button className="btn" accessKey="n" title="Nouveau relevé (Alt+N)" onClick={() => setForm("new")}><Plus size={16} /> Relevé<Touche lettre="N" /></button>
         </div>
       </div>
 
@@ -148,7 +148,7 @@ export default function Rapprochement({ compteId, setCompteId }: { compteId: str
           <div className="actions-releve">
             {rel.rapproche
               ? <><span className="ok"><Lock size={16} /> Rapproché</span><button className="btn" disabled={busy} onClick={() => action("annuler")}><Unlock size={16} /> Annuler</button></>
-              : <button className="btn primary" disabled={busy || ecart !== 0} onClick={() => action("valider")}><CheckCircle2 size={16} /> Valider le rapprochement</button>}
+              : <button className="btn primary" accessKey="v" title="Valider le rapprochement (Alt+V)" disabled={busy || ecart !== 0} onClick={() => action("valider")}><CheckCircle2 size={16} /> Valider le rapprochement<Touche lettre="V" /></button>}
           </div>
           {rel.commentaire && <p className="muted full">{rel.commentaire}</p>}
         </div>

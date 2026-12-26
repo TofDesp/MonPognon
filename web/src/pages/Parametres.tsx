@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Download, LogOut, Save } from "lucide-react";
 import { dFr, Ecriture, errMsg, pb, telechargerCsv } from "../pb";
 import { useStore } from "../store";
-import { Erreur, Field } from "../components/ui";
+import { Erreur, Field, Sel, Touche } from "../components/ui";
 
 export default function Parametres({ onLogout }: { onLogout: () => void }) {
   const st = useStore();
@@ -14,6 +14,12 @@ export default function Parametres({ onLogout }: { onLogout: () => void }) {
   async function saveName() {
     setErr(""); setMsg("");
     try { await pb.collection("users").update(user.id, { name }); await pb.collection("users").authRefresh(); setMsg("Enregistré."); }
+    catch (e) { setErr(errMsg(e)); }
+  }
+
+  async function changerCompteDefaut(id: string) {
+    setErr(""); setMsg("");
+    try { await st.setCompteDefaut(id); setMsg("Enregistré."); }
     catch (e) { setErr(errMsg(e)); }
   }
 
@@ -42,14 +48,17 @@ export default function Parametres({ onLogout }: { onLogout: () => void }) {
         <div className="grid">
           <Field label="E-mail"><input value={user?.email || ""} disabled /></Field>
           <Field label="Nom affiché"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Compte par défaut" hint="Liste affichée à l'ouverture de l'écran Écritures, et compte utilisé à la création d'une écriture hors d'un compte.">
+            <Sel value={st.compteDefaut} onChange={changerCompteDefaut} vide="(aucun)" options={st.comptes.map((c) => ({ value: c.id, label: c.nom_court }))} />
+          </Field>
         </div>
         <Erreur msg={err} />{msg && <p className="ok">{msg}</p>}
-        <div className="actions"><span className="spacer" /><button className="btn" onClick={saveName}><Save size={16} /> Enregistrer</button></div>
+        <div className="actions"><span className="spacer" /><button className="btn" accessKey="s" title="Enregistrer (Alt+S)" onClick={saveName}><Save size={16} /> Enregistrer<Touche lettre="S" /></button></div>
       </section>
       <section className="carte">
         <h2>Export</h2>
         <p className="muted">Toutes les écritures des comptes accessibles, au format CSV (séparateur « ; », compatible Excel). Les écritures ventilées sont éclatées en lignes.</p>
-        <button className="btn" onClick={exportTout}><Download size={16} /> Exporter les écritures</button>
+        <button className="btn" accessKey="x" title="Exporter les écritures (Alt+X)" onClick={exportTout}><Download size={16} /> Exporter les écritures<Touche lettre="X" /></button>
       </section>
       <section className="carte">
         <h2>Sauvegardes</h2>
@@ -59,7 +68,7 @@ export default function Parametres({ onLogout }: { onLogout: () => void }) {
           manuelles ou planifiées, avec restauration en un clic.
         </p>
       </section>
-      <button className="btn danger" onClick={onLogout}><LogOut size={16} /> Se déconnecter</button>
+      <button className="btn danger" accessKey="q" title="Se déconnecter (Alt+Q)" onClick={onLogout}><LogOut size={16} /> Se déconnecter<Touche lettre="Q" /></button>
     </div>
   );
 }

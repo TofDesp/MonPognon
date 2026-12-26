@@ -1,13 +1,94 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Download, Plus, Search, Split } from "lucide-react";
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Download, Plus, Search, Split, X } from "lucide-react";
 import { dFr, Ecriture, errMsg, euros, pb, telechargerCsv } from "../pb";
 import { useStore } from "../store";
 import EcritureForm from "../components/EcritureForm";
-import { Badge, Icone, Montant, Sel, Vide } from "../components/ui";
+import { Badge, Combo, Icone, Montant, Sel, Touche, Vide } from "../components/ui";
 
-export default function ComptePage({ compteId, setCompteId }: { compteId: string; setCompteId: (id: string) => void }) {
+export default function ComptePage({ compteId }: { compteId: string }) {
   const st = useStore();
-  const compte = st.compte(compteId) || st.comptes.find((c) => !c.cache) || st.comptes[0];
+  const storageKey = `mp_panes_${st.uid}`;
+  const [paneIds, setPaneIds] = useState<string[]>(() => {
+    try {
+      const l = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      return Array.isArray(l) ? l.filter((x) => typeof x === "string") : [];
+    } catch { return []; }
+  });
+
+  // Premier chargement (ou comptes supprimés) : compte par défaut, sinon premier compte visible.
+  useEffect(() => {
+    if (!st.comptes.length) return;
+    setPaneIds((p) => {
+      const valid = p.filter((pid) => st.comptes.some((c) => c.id === pid));
+      if (valid.length === p.length) return p;
+      if (valid.length) return valid;
+      const def = st.compte(st.compteDefaut) || st.comptes.find((c) => !c.cache) || st.comptes[0];
+      return def ? [def.id] : [];
+    });
+  }, [st.comptes, st.compteDefaut]);
+
+  // Ouverture d'un compte depuis le tableau de bord : ajoute sa liste si absente.
+  useEffect(() => {
+    if (!compteId) return;
+    setPaneIds((p) => (p.includes(compteId) ? p : [...p, compteId]));
+  }, [compteId]);
+
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(paneIds)); } catch { /* stockage indisponible */ }
+  }, [paneIds, storageKey]);
+
+  if (!st.comptes.length) return <div className="page"><Vide>Aucun compte. Créez-en un dans <b>Référentiels › Comptes</b>.</Vide></div>;
+
+  const dispo = st.comptes.filter((c) => !paneIds.includes(c.id));
+  const ajouter = (id: string) => { if (id && !paneIds.includes(id)) setPaneIds((p) => [...p, id]); };
+  const fermer = (id: string) => setPaneIds((p) => p.filter((x) => x !== id));
+  const remplacer = (ancien: string, nouveau: string) => setPaneIds((p) => p.map((x) => (x === ancien ? nouveau : x)));
+  const deplacer = (id: string, delta: number) => setPaneIds((p) => {
+    const i = p.indexOf(id), j = i + delta;
+    if (i < 0 || j < 0 || j >= p.length) return p;
+    const copie = [...p];
+    [copie[i], copie[j]] = [copie[j], copie[i]];
+    return copie;
+  });
+
+  return (
+    <div className="page page-panes">
+      <div className="page-head">
+        <h1>Écritures</h1>
+        <div className="tools">
+          {dispo.length > 0 && (
+            <div className="ajouter-liste">
+              <Plus size={16} />
+              <Combo value="" onChange={ajouter} vide={false} placeholder="Ajouter une liste…"
+                accessKey="l" title="Ajouter une liste à côté (Alt+L)"
+                options={dispo.map((c) => ({ value: c.id, label: c.nom_court }))} />
+            </div>
+          )}
+        </div>
+      </div>
+      <div className={"panes" + (paneIds.length <= 1 ? " solo" : "")}>
+        {paneIds.map((id, idx) => (
+          <ComptePanel
+            key={id}
+            compteId={id}
+            choixCompte={st.comptes.filter((c) => c.id === id || !paneIds.includes(c.id))}
+            onChangerCompte={(v) => remplacer(id, v)}
+            onFermer={paneIds.length > 1 ? () => fermer(id) : undefined}
+            onGauche={idx > 0 ? () => deplacer(id, -1) : undefined}
+            onDroite={idx < paneIds.length - 1 ? () => deplacer(id, 1) : undefined}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauche, onDroite }: {
+  compteId: string; choixCompte: { id: string; nom_court: string; cache: boolean; owner: string }[];
+  onChangerCompte: (id: string) => void; onFermer?: () => void; onGauche?: () => void; onDroite?: () => void;
+}) {
+  const st = useStore();
+  const compte = st.compte(compteId);
   const id = compte?.id || "";
   const [ecritures, setEcritures] = useState<Ecriture[]>([]);
   const [edit, setEdit] = useState<any>(null);
@@ -76,25 +157,33 @@ export default function ComptePage({ compteId, setCompteId }: { compteId: string
     ]);
   }
 
-  if (!compte) return <div className="page"><Vide>Aucun compte. Créez-en un dans <b>Référentiels › Comptes</b>.</Vide></div>;
+  if (!compte) return null;
   const refs = st.refsDe(id);
   const s = st.soldes[id];
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <select className="titre-select" value={id} onChange={(e) => setCompteId(e.target.value)}>
-          {st.comptes.map((c) => <option key={c.id} value={c.id}>{c.nom_court}{c.cache ? " (caché)" : ""}{c.owner !== st.uid ? " (partagé)" : ""}</option>)}
-        </select>
-        <div className="soldes-entete">
-          <span>Solde <Montant cents={s?.reel || 0} /></span>
-          <span>Pointé <Montant cents={s?.pointe || 0} /></span>
-          <span>Rapproché <Montant cents={s?.rapproche || 0} /></span>
+    <div className="pane">
+      <div className="pane-head">
+        <div className="titre-select">
+          <Combo value={id} onChange={onChangerCompte} vide={false}
+            options={choixCompte.map((c) => ({ value: c.id, label: c.nom_court + (c.cache ? " (caché)" : "") + (c.owner !== st.uid ? " (partagé)" : "") }))} />
         </div>
         <div className="tools">
-          <button className="icon-btn" title="Exporter en CSV" onClick={exporter}><Download size={18} /></button>
-          {peutEcrire && <button className="btn primary" onClick={() => setEdit({ compte: id })}><Plus size={16} /> Écriture</button>}
+          <button className="icon-btn" accessKey="x" title="Exporter en CSV (Alt+X)" onClick={exporter}><Download size={18} /></button>
+          {peutEcrire && <button className="btn primary" accessKey="n" title="Nouvelle écriture (Alt+N)" onClick={() => setEdit({ compte: id })}><Plus size={16} /> Écriture<Touche lettre="N" /></button>}
+          {(onGauche || onDroite) && (
+            <span className="pane-reordonner">
+              <button className="icon-btn" title="Déplacer vers la gauche" disabled={!onGauche} onClick={onGauche}><ChevronLeft size={18} /></button>
+              <button className="icon-btn" title="Déplacer vers la droite" disabled={!onDroite} onClick={onDroite}><ChevronRight size={18} /></button>
+            </span>
+          )}
+          {onFermer && <button className="icon-btn" accessKey="f" title="Fermer cette liste (Alt+F)" onClick={onFermer}><X size={18} /></button>}
         </div>
+      </div>
+      <div className="soldes-entete">
+        <span>Solde <Montant cents={s?.reel || 0} /></span>
+        <span>Pointé <Montant cents={s?.pointe || 0} /></span>
+        <span>Rapproché <Montant cents={s?.rapproche || 0} /></span>
       </div>
       {droit === "lecteur" && <div className="info">Compte partagé en lecture seule.</div>}
 
@@ -103,8 +192,8 @@ export default function ComptePage({ compteId, setCompteId }: { compteId: string
         <input type="date" value={du} onChange={(e) => setDu(e.target.value)} title="Du" />
         <input type="date" value={au} onChange={(e) => setAu(e.target.value)} title="Au" />
         <Sel value={statut} onChange={setStatut} vide="Tous statuts" options={[{ value: "n", label: "Non pointées" }, { value: "B", label: "B — En banque" }, { value: "E", label: "E — En cours" }, { value: "R", label: "R — Rapprochées" }]} />
-        <Sel value={cat} onChange={setCat} vide="Toutes catégories" options={refs.categories.map((c) => ({ value: c.id, label: c.nom_court }))} />
-        <Sel value={classeur} onChange={setClasseur} vide="Tous classeurs" options={refs.classeurs.map((c) => ({ value: c.id, label: c.nom_court }))} />
+        <Combo value={cat} onChange={setCat} vide="Toutes catégories" options={refs.categories.map((c) => ({ value: c.id, label: c.nom_court }))} />
+        <Combo value={classeur} onChange={setClasseur} vide="Tous classeurs" options={refs.classeurs.map((c) => ({ value: c.id, label: c.nom_court }))} />
       </div>
 
       {!lignes.length ? <Vide>Aucune écriture{ecritures.length ? " pour ces filtres" : ""}.</Vide> : (

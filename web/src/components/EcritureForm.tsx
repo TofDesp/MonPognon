@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { centsToInput, dIso, errMsg, euros, MOIS, parseEuros, pb, toPbDate, today } from "../pb";
 import { useStore } from "../store";
-import { Erreur, Field, Modal, Sel } from "./ui";
+import { Combo, Erreur, Field, Modal, Sel, Touche } from "./ui";
 
 type Mode = "ecriture" | "budget";
 interface Ligne { categorie: string; sous_categorie: string; classeur: string; libelle: string; sens: "d" | "c"; montant: string; }
@@ -15,8 +15,9 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
   const i = initial || {};
   const comptesEcriture = st.comptes.filter((c) => st.droit(c.id) === "owner" || st.droit(c.id) === "editeur");
 
+  const defautEcrivable = comptesEcriture.find((c) => c.id === st.compteDefaut)?.id;
   const [f, setF] = useState({
-    compte: i.compte || compteDefaut || comptesEcriture[0]?.id || "",
+    compte: i.compte || compteDefaut || defautEcrivable || comptesEcriture[0]?.id || "",
     date: dIso(i.date) || today(),
     sens: (i.credit > 0 ? "c" : "d") as "d" | "c",
     montant: centsToInput(i.debit || i.credit || 0),
@@ -38,6 +39,7 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
     }))
   );
   const [facture, setFacture] = useState(!!(i.num_facture || i.date_facture));
+  const [tiersNouveau, setTiersNouveau] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [prochainCheque, setProchainCheque] = useState("");
@@ -49,6 +51,7 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
 
   // Pré-remplissage par tiers
   const choisirTiers = (id: string) => {
+    setTiersNouveau("");
     const t = refs.tiers.find((x) => x.id === id);
     setF((p) => ({
       ...p, tiers: id,
@@ -84,10 +87,18 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
     if (!f.compte) return setErr("Choisissez un compte.");
     if (isNaN(montantCents) || montantCents <= 0) return setErr("Montant invalide.");
     if (ventiler && reste !== 0) return setErr(`Ventilation : il reste ${euros(reste)} à répartir.`);
+    setBusy(true);
+    let tiersId = f.tiers;
+    if (!tiersId && tiersNouveau.trim()) {
+      try {
+        const t = await pb.collection("tiers").create({ nom: tiersNouveau.trim(), owner: st.uid });
+        tiersId = t.id;
+      } catch (e) { setErr(errMsg(e)); setBusy(false); return; }
+    }
     const data: any = {
       compte: f.compte, date: toPbDate(f.date),
       debit: f.sens === "d" ? montantCents : 0, credit: f.sens === "c" ? montantCents : 0,
-      tiers: f.tiers, mode_paiement: f.mode_paiement, categorie: f.categorie, sous_categorie: f.sous_categorie,
+      tiers: tiersId, mode_paiement: f.mode_paiement, categorie: f.categorie, sous_categorie: f.sous_categorie,
       classeur: f.classeur, libelle: f.libelle.trim(), description: f.description,
       num_facture: f.num_facture, date_facture: toPbDate(f.date_facture),
       periode_facture_debut: toPbDate(f.periode_facture_debut), periode_facture_fin: toPbDate(f.periode_facture_fin),
@@ -107,7 +118,6 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
         mois: f.recurrence === "Aucune" ? [] : f.mois,
       });
     }
-    setBusy(true);
     try {
       if (i.id) await pb.collection(col).update(i.id, data);
       else await pb.collection(col).create(data);
@@ -127,7 +137,7 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
   return (
     <Modal titre={titre} onClose={onClose} large>
       {verrouille && <div className="info">Écriture rapprochée : annulez le rapprochement du relevé pour la modifier.</div>}
-      <fieldset disabled={verrouille || busy}>
+      <fieldset disabled={verrouille || busy} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); enregistrer(); } }}>
         <div className="grid">
           <Field label="Compte">
             <Sel value={f.compte} onChange={(v) => set("compte", v)} vide={false}
@@ -145,8 +155,9 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
           <Field label="Montant (€)">
             <input inputMode="decimal" value={f.montant} onChange={(e) => set("montant", e.target.value)} placeholder="0,00" autoFocus />
           </Field>
-          <Field label="Tiers">
-            <Sel value={f.tiers} onChange={choisirTiers} options={opt(refs.tiers, (t) => t.nom)} />
+          <Field label="Tiers" warn={!!tiersNouveau} hint={tiersNouveau ? `« ${tiersNouveau} » n'existe pas : il sera créé à l'enregistrement.` : undefined}>
+            <Combo value={f.tiers} onChange={choisirTiers} options={opt(refs.tiers, (t) => t.nom)} vide="(aucun)"
+              libre={tiersNouveau} onCreerLibre={(texte) => { set("tiers", ""); setTiersNouveau(texte); }} />
           </Field>
           <Field label="Mode de paiement">
             <Sel value={f.mode_paiement} onChange={(v) => set("mode_paiement", v)} options={opt(refs.modes, (m) => `${m.code} — ${m.nom_court}`)} />
@@ -161,13 +172,13 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
           </Field>
           {!ventiler && <>
             <Field label="Catégorie">
-              <Sel value={f.categorie} onChange={(v) => setF((p) => ({ ...p, categorie: v, sous_categorie: "" }))} options={opt(catsFiltrees, (c) => c.nom_court)} />
+              <Combo value={f.categorie} onChange={(v) => setF((p) => ({ ...p, categorie: v, sous_categorie: "" }))} options={opt(catsFiltrees, (c) => c.nom_court)} vide="(aucune)" />
             </Field>
             <Field label="Sous-catégorie">
-              <Sel value={f.sous_categorie} onChange={(v) => set("sous_categorie", v)} options={opt(sousCats(f.categorie), (s) => s.nom_court)} disabled={!f.categorie} />
+              <Combo value={f.sous_categorie} onChange={(v) => set("sous_categorie", v)} options={opt(sousCats(f.categorie), (s) => s.nom_court)} disabled={!f.categorie} vide="(aucune)" />
             </Field>
             <Field label="Classeur">
-              <Sel value={f.classeur} onChange={(v) => set("classeur", v)} options={opt(refs.classeurs, (c) => c.nom_court)} />
+              <Combo value={f.classeur} onChange={(v) => set("classeur", v)} options={opt(refs.classeurs, (c) => c.nom_court)} vide="(aucun)" />
             </Field>
           </>}
           <Field label="Virement vers le compte" hint="Crée automatiquement l'écriture inverse sur le compte destinataire">
@@ -246,9 +257,9 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
                   const up = (p: Partial<Ligne>) => setLignes((ls) => ls.map((x, j) => (j === k ? { ...x, ...p } : x)));
                   return (
                     <div className="ventil-l" key={k}>
-                      <Sel value={l.categorie} onChange={(v) => up({ categorie: v, sous_categorie: "" })} vide="Catégorie" options={opt(refs.categories, (c) => c.nom_court)} />
-                      <Sel value={l.sous_categorie} onChange={(v) => up({ sous_categorie: v })} vide="Sous-cat." options={opt(sousCats(l.categorie), (s) => s.nom_court)} />
-                      <Sel value={l.classeur} onChange={(v) => up({ classeur: v })} vide="Classeur" options={opt(refs.classeurs, (c) => c.nom_court)} />
+                      <Combo value={l.categorie} onChange={(v) => up({ categorie: v, sous_categorie: "" })} vide="Catégorie" options={opt(refs.categories, (c) => c.nom_court)} />
+                      <Combo value={l.sous_categorie} onChange={(v) => up({ sous_categorie: v })} vide="Sous-cat." options={opt(sousCats(l.categorie), (s) => s.nom_court)} />
+                      <Combo value={l.classeur} onChange={(v) => up({ classeur: v })} vide="Classeur" options={opt(refs.classeurs, (c) => c.nom_court)} />
                       <input placeholder="Libellé" value={l.libelle} onChange={(e) => up({ libelle: e.target.value })} />
                       <select value={l.sens} onChange={(e) => up({ sens: e.target.value as any })}><option value="d">Débit</option><option value="c">Crédit</option></select>
                       <input inputMode="decimal" placeholder="0,00" value={l.montant} onChange={(e) => up({ montant: e.target.value })} />
@@ -271,8 +282,8 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
       <div className="actions">
         {i.id && !verrouille && <button className="btn danger" onClick={supprimer}><Trash2 size={16} /> Supprimer</button>}
         <span className="spacer" />
-        <button className="btn ghost" onClick={onClose}>Annuler</button>
-        {!verrouille && <button className="btn primary" onClick={enregistrer} disabled={busy}>Enregistrer</button>}
+        <button className="btn ghost" accessKey="a" title="Annuler (Alt+A)" onClick={onClose}>Annuler<Touche lettre="A" /></button>
+        {!verrouille && <button className="btn primary" accessKey="s" title="Enregistrer (Alt+S)" onClick={enregistrer} disabled={busy}>Enregistrer<Touche lettre="S" /></button>}
       </div>
     </Modal>
   );

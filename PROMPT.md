@@ -85,13 +85,16 @@ budget, date_prevue, montant, realisee (bool), ecriture (relation).
 
 # Écrans React
 1. Tableau de bord : soldes, solde projeté, graphique des dépenses du mois par catégorie.
-2. Liste des écritures par compte : filtres, tri, solde progressif, saisie rapide en ligne, mise à jour en temps réel.
-3. Formulaire d'écriture : ventilation, virement, n° de chèque automatique, pré-remplissage par tiers.
+2. Liste des écritures par compte : filtres, tri, solde progressif, saisie rapide en ligne, mise à jour en temps réel. Un compte par défaut détermine la liste affichée à l'ouverture de l'écran. Possibilité d'afficher plusieurs listes d'écritures simultanément, positionnées côte à côte (comparaison entre comptes).
+3. Formulaire d'écriture : ventilation, virement, n° de chèque automatique, pré-remplissage par tiers. Si aucun compte n'est sélectionné au moment de la saisie, le compte par défaut est utilisé. Choix du tiers dans une liste existante ou saisie libre : s'il n'existe pas, il est créé automatiquement à la validation, avec un avertissement affiché à l'utilisateur.
 4. Rapprochement : choix du relevé, pointage des écritures, écart affiché en temps réel.
 5. Budget et échéancier : calendrier des occurrences, validation en un clic.
 6. Référentiels : comptes, catégories, sous-catégories, classeurs, tiers, modes de paiement, chéquiers.
 7. Partage : inviter un utilisateur sur un compte (Lecture | Écriture).
 8. Paramètres : sauvegarde et restauration (API backups de PocketBase), export CSV.
+
+# Ergonomie des champs de sélection
+- Champs avec liste déroulante et recherche (tiers, catégories, sous-catégories, classeurs, modes de paiement…) : la frappe filtre la liste par « contient » et non par « commence par », dès le premier caractère saisi.
 
 # Ce que j'attends de toi, dans l'ordre
 1. Les questions éventuelles (au maximum 5) avant de coder.

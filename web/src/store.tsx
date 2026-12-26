@@ -3,6 +3,8 @@ import { api, Categorie, Classeur, Compte, ModePaiement, pb, Solde, SousCategori
 
 interface Store {
   uid: string;
+  compteDefaut: string;
+  setCompteDefaut: (id: string) => Promise<void>;
   comptes: Compte[];
   categories: Categorie[];
   sousCategories: SousCategorie[];
@@ -30,6 +32,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     classeurs: [] as Classeur[], tiers: [] as Tiers[], modes: [] as ModePaiement[],
   });
   const [soldes, setSoldes] = useState<Record<string, Solde>>({});
+  const [compteDefaut, setCompteDefautState] = useState<string>((pb.authStore.record as any)?.compte_defaut || "");
+
+  useEffect(() => pb.authStore.onChange(() => setCompteDefautState((pb.authStore.record as any)?.compte_defaut || "")), []);
 
   const reloadSoldes = useCallback(async () => {
     const l = await api<Solde[]>("/soldes");
@@ -76,7 +81,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<Store>(() => {
     const compte = (id: string) => s.comptes.find((c) => c.id === id);
     return {
-      uid, ...s, soldes, reload, reloadSoldes, compte,
+      uid, compteDefaut, ...s, soldes, reload, reloadSoldes, compte,
+      setCompteDefaut: async (id: string) => {
+        await pb.collection("users").update(uid, { compte_defaut: id });
+        await pb.collection("users").authRefresh();
+      },
       refsDe: (compteId: string) => {
         const o = compte(compteId)?.owner || uid;
         const f = <T extends { owner: string }>(l: T[]) => l.filter((x) => x.owner === o);
@@ -91,7 +100,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return null;
       },
     };
-  }, [s, soldes, uid, reload, reloadSoldes]);
+  }, [s, soldes, uid, reload, reloadSoldes, compteDefaut]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -19,3 +19,15 @@ C:\Users\cdespagne\.claude\projects\c---TEMP-MonPognon\memory\
 ```
 
 Ces fichiers sont relus automatiquement par Claude dans les futures conversations sur ce même projet.
+
+
+## Pour lancer l'Appli en redémarrant de 0
+
+### 1. API PocketBase (depuis la racine du projet)
+cd C:\_TEMP\MonPognon
+.\pocketbase.exe serve --http 127.0.0.1:8090
+
+### 2. Front (dans un autre terminal)
+cd C:\_TEMP\MonPognon\web
+npm run dev
+Puis ouvrir http://localhost:5173 dans le navigateur.

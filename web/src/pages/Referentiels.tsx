@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { EyeOff, Plus, Share2, Trash2 } from "lucide-react";
+import { EyeOff, GripVertical, Plus, Share2, Trash2 } from "lucide-react";
 import { api, centsToInput, dFr, dIso, errMsg, parseEuros, pb, toPbDate } from "../pb";
 import { useStore } from "../store";
-import { Erreur, Field, Icone, ICONES, Modal, Montant, Sel, Vide } from "../components/ui";
+import { Erreur, Field, Icone, ICONES, Modal, Montant, Sel, Touche, Vide } from "../components/ui";
 
 type FType = "text" | "select" | "bool" | "color" | "icone" | "money" | "date" | "rel" | "int" | "code";
 interface Champ { name: string; label: string; type: FType; options?: () => { value: string; label: string }[]; liste?: boolean; requis?: boolean; hint?: string; }
@@ -123,7 +123,7 @@ function Partage({ compteId, onClose }: { compteId: string; onClose: () => void 
         <Field label="Droit"><Sel value={droit} onChange={setDroit} vide={false} options={[{ value: "lecture", label: "Lecture" }, { value: "ecriture", label: "Lecture / écriture" }]} /></Field>
       </div>
       <Erreur msg={err} />
-      <div className="actions"><span className="spacer" /><button className="btn primary" disabled={!email} onClick={() => maj(email.trim(), droit)}><Share2 size={16} /> Partager</button></div>
+      <div className="actions"><span className="spacer" /><button className="btn primary" accessKey="s" title="Partager (Alt+S)" disabled={!email} onClick={() => maj(email.trim(), droit)}><Share2 size={16} /> Partager<Touche lettre="S" /></button></div>
     </Modal>
   );
 }
@@ -202,8 +202,8 @@ function Formulaire({ conf, initial, onClose }: { conf: Conf; initial: any; onCl
       <div className="actions">
         {initial.id && <button className="btn danger" onClick={supprimer}><Trash2 size={16} /> Supprimer</button>}
         <span className="spacer" />
-        <button className="btn ghost" onClick={onClose}>Annuler</button>
-        <button className="btn primary" onClick={save}>Enregistrer</button>
+        <button className="btn ghost" accessKey="a" title="Annuler (Alt+A)" onClick={onClose}>Annuler<Touche lettre="A" /></button>
+        <button className="btn primary" accessKey="s" title="Enregistrer (Alt+S)" onClick={save}>Enregistrer<Touche lettre="S" /></button>
       </div>
     </Modal>
   );
@@ -216,7 +216,23 @@ export default function Referentiels() {
   const [edit, setEdit] = useState<any>(null);
   const [partage, setPartage] = useState("");
   const [chequiers, setChequiers] = useState<any[]>([]);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [survole, setSurvole] = useState<string | null>(null);
   const conf = confs.find((c) => c.col === onglet)!;
+
+  async function deplacerCompte(cibleId: string) {
+    if (!dragId || dragId === cibleId) return;
+    const liste = [...st.comptes];
+    const from = liste.findIndex((c) => c.id === dragId);
+    const to = liste.findIndex((c) => c.id === cibleId);
+    if (from === -1 || to === -1) return;
+    const [item] = liste.splice(from, 1);
+    liste.splice(to, 0, item);
+    await Promise.all(
+      liste.filter((c) => c.owner === st.uid).map((c, i) => pb.collection("comptes").update(c.id, { ordre: (i + 1) * 10 }))
+    );
+    await st.reload();
+  }
 
   useEffect(() => {
     if (onglet === "chequiers") pb.collection("chequiers").getFullList().then((l) => setChequiers(l.filter((c: any) => st.compte(c.compte)?.owner === st.uid)));
@@ -253,24 +269,39 @@ export default function Referentiels() {
       <div className="carte">
         <div className="section-head">
           <h2>{conf.titre}</h2>
-          <button className="btn primary" onClick={() => setEdit(conf.defaut ? conf.defaut() : {})}><Plus size={16} /> Ajouter</button>
+          <button className="btn primary" accessKey="n" title="Ajouter (Alt+N)" onClick={() => setEdit(conf.defaut ? conf.defaut() : {})}><Plus size={16} /> Ajouter<Touche lettre="N" /></button>
         </div>
         {!donnees.length ? <Vide>Aucun élément.</Vide> : (
           <div className="table-wrap">
             <table className="ref">
-              <thead><tr>{conf.champs.filter((c) => c.liste).map((c) => <th key={c.name}>{c.label}</th>)}{onglet === "comptes" && <th></th>}</tr></thead>
+              <thead><tr>{onglet === "comptes" && <th style={{ width: 28 }}></th>}{conf.champs.filter((c) => c.liste).map((c) => <th key={c.name}>{c.label}</th>)}{onglet === "comptes" && <th></th>}</tr></thead>
               <tbody>
                 {donnees.map((r) => {
                   const mien = conf.col !== "comptes" || r.owner === st.uid;
                   return (
-                    <tr key={r.id} className={mien ? "cliquable" : "muted"} onClick={() => mien && setEdit(r)}>
+                    <tr
+                      key={r.id}
+                      className={[mien ? "cliquable" : "muted", survole === r.id ? "survole-drag" : ""].filter(Boolean).join(" ")}
+                      onClick={() => mien && setEdit(r)}
+                      draggable={onglet === "comptes" && mien}
+                      onDragStart={() => setDragId(r.id)}
+                      onDragOver={(e) => { if (onglet === "comptes" && dragId) { e.preventDefault(); setSurvole(r.id); } }}
+                      onDragLeave={() => setSurvole((s) => (s === r.id ? null : s))}
+                      onDrop={(e) => { e.preventDefault(); deplacerCompte(r.id); setDragId(null); setSurvole(null); }}
+                      onDragEnd={() => { setDragId(null); setSurvole(null); }}
+                    >
+                      {onglet === "comptes" && (
+                        <td className="num" onClick={(e) => e.stopPropagation()}>
+                          {mien && <GripVertical size={16} className="drag-handle" />}
+                        </td>
+                      )}
                       {conf.champs.filter((c) => c.liste).map((c) => <td key={c.name}>{affiche(c, r)}</td>)}
                       {onglet === "comptes" && (
                         <td onClick={(e) => e.stopPropagation()} className="num">
                           {r.cache && <EyeOff size={14} className="muted" />}
                           {mien ? (
-                            <button className="btn small" onClick={() => setPartage(r.id)}>
-                              <Share2 size={14} /> Partager{(r.lecteurs?.length || 0) + (r.editeurs?.length || 0) ? ` (${(r.lecteurs?.length || 0) + (r.editeurs?.length || 0)})` : ""}
+                            <button className="btn small" accessKey="p" title="Partager (Alt+P)" onClick={() => setPartage(r.id)}>
+                              <Share2 size={14} /> Partager{(r.lecteurs?.length || 0) + (r.editeurs?.length || 0) ? ` (${(r.lecteurs?.length || 0) + (r.editeurs?.length || 0)})` : ""}<Touche lettre="P" />
                             </button>
                           ) : <span className="tag">partagé avec vous ({st.droit(r.id) === "editeur" ? "écriture" : "lecture"})</span>}
                         </td>

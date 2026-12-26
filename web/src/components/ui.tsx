@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   X, ShoppingCart, Home, Car, HeartPulse, PartyPopper, Landmark, Shapes, Briefcase, PiggyBank, Utensils,
   Fuel, Train, Plane, Shirt, Gift, GraduationCap, Baby, Dog, Phone, Wifi, Zap, Droplets, Flame, Wrench,
@@ -42,14 +42,19 @@ export function Modal({ titre, onClose, children, large }: { titre: string; onCl
   );
 }
 
-export function Field({ label, children, full, hint }: { label: string; children: React.ReactNode; full?: boolean; hint?: string }) {
+export function Field({ label, children, full, hint, warn }: { label: string; children: React.ReactNode; full?: boolean; hint?: string; warn?: boolean }) {
   return (
     <label className={"field" + (full ? " full" : "")}>
       <span>{label}</span>
       {children}
-      {hint && <small className="hint">{hint}</small>}
+      {hint && <small className={"hint" + (warn ? " warn" : "")}>{hint}</small>}
     </label>
   );
+}
+
+/** Badge visuel indiquant le raccourci clavier (Alt+<lettre>) d'un bouton. */
+export function Touche({ lettre }: { lettre: string }) {
+  return <kbd className="touche" aria-hidden>{lettre}</kbd>;
 }
 
 export function Sel({ value, onChange, options, vide = "—", disabled }: {
@@ -60,6 +65,140 @@ export function Sel({ value, onChange, options, vide = "—", disabled }: {
       {vide !== false && <option value="">{vide}</option>}
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
+  );
+}
+
+type Item = { type: "vide" } | { type: "opt"; o: { value: string; label: string } } | { type: "creer" };
+
+/**
+ * Champ de sélection avec recherche « contient » dès la première frappe,
+ * entièrement pilotable au clavier (↑ ↓ pour naviguer, Entrée pour choisir, Échap pour annuler).
+ * Si `onCreerLibre` est fourni, un texte saisi qui ne correspond à aucune option
+ * propose une création à la volée (ex. tiers) plutôt que d'être rejeté.
+ */
+export function Combo({ value, onChange, options, vide = "—", placeholder, onCreerLibre, libre, disabled, accessKey, title }: {
+  value: string; onChange: (v: string) => void; options: { value: string; label: string }[];
+  vide?: string | false; placeholder?: string; onCreerLibre?: (texte: string) => void; libre?: string; disabled?: boolean;
+  accessKey?: string; title?: string;
+}) {
+  const [ouvert, setOuvert] = useState(false);
+  const [texte, setTexte] = useState("");
+  const [modifie, setModifie] = useState(false);
+  const [survol, setSurvol] = useState(-1);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listeRef = useRef<HTMLUListElement>(null);
+  const idBase = useId();
+  const selectionne = options.find((o) => o.value === value);
+  const affiche = selectionne?.label ?? libre ?? "";
+
+  const q = texte.trim();
+  const filtres = useMemo(() => {
+    if (!modifie || !q) return options;
+    const qq = q.toLowerCase();
+    return options.filter((o) => o.label.toLowerCase().includes(qq));
+  }, [options, modifie, q]);
+  const creerVisible = !!onCreerLibre && modifie && !!q && !options.some((o) => o.label.toLowerCase() === q.toLowerCase());
+
+  const items = useMemo<Item[]>(() => {
+    const l: Item[] = [];
+    if (vide !== false) l.push({ type: "vide" });
+    filtres.forEach((o) => l.push({ type: "opt", o }));
+    if (creerVisible) l.push({ type: "creer" });
+    return l;
+  }, [vide, filtres, creerVisible]);
+
+  // Surligne la sélection courante à l'ouverture, le 1er résultat dès qu'on tape.
+  useEffect(() => {
+    if (!ouvert) return;
+    if (modifie) { setSurvol(items.length ? 0 : -1); return; }
+    const idx = items.findIndex((it) => it.type === "opt" && it.o.value === value);
+    setSurvol(idx >= 0 ? idx : (items.length ? 0 : -1));
+  }, [items, ouvert]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!ouvert || survol < 0) return;
+    (listeRef.current?.children[survol] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
+  }, [survol, ouvert]);
+
+  function ouvrir() {
+    setOuvert(true);
+    setModifie(false);
+    setTexte(affiche);
+    requestAnimationFrame(() => inputRef.current?.select());
+  }
+
+  function appliquer(it: Item) {
+    if (it.type === "vide") onChange("");
+    else if (it.type === "opt") onChange(it.o.value);
+    else onCreerLibre!(q);
+    setOuvert(false);
+    setModifie(false);
+  }
+
+  function fermer() {
+    setOuvert(false);
+    if (!modifie) return;
+    const exact = options.find((o) => o.label.toLowerCase() === q.toLowerCase());
+    if (exact) onChange(exact.value);
+    else if (q && onCreerLibre) onCreerLibre(q);
+    else if (!q) onChange("");
+    setModifie(false);
+  }
+
+  return (
+    <div className="combo">
+      <input
+        ref={inputRef}
+        role="combobox"
+        aria-expanded={ouvert}
+        aria-controls={idBase}
+        aria-autocomplete="list"
+        aria-activedescendant={ouvert && survol >= 0 ? `${idBase}-${survol}` : undefined}
+        value={ouvert ? texte : affiche}
+        placeholder={placeholder || (vide || undefined)}
+        disabled={disabled}
+        accessKey={accessKey}
+        title={title}
+        onFocus={ouvrir}
+        onChange={(e) => { setTexte(e.target.value); setModifie(true); if (!ouvert) setOuvert(true); }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") { e.stopPropagation(); setTexte(affiche); setModifie(false); setOuvert(false); (e.target as HTMLInputElement).blur(); return; }
+          if (e.key === "ArrowDown") { e.preventDefault(); if (!ouvert) ouvrir(); else setSurvol((h) => Math.min(items.length - 1, h + 1)); return; }
+          if (e.key === "ArrowUp") { e.preventDefault(); if (ouvert) setSurvol((h) => Math.max(0, h - 1)); return; }
+          if (e.key === "Home" && ouvert) { e.preventDefault(); setSurvol(0); return; }
+          if (e.key === "End" && ouvert) { e.preventDefault(); setSurvol(items.length - 1); return; }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (ouvert && survol >= 0 && items[survol]) appliquer(items[survol]);
+            else (e.target as HTMLInputElement).blur();
+          }
+        }}
+        onBlur={fermer}
+      />
+      {ouvert && !disabled && (
+        <ul className="combo-liste" id={idBase} ref={listeRef} role="listbox">
+          {items.map((it, idx) => {
+            const cls = "combo-opt" + (idx === survol ? " hl" : "");
+            if (it.type === "vide") return (
+              <li key="__vide" id={`${idBase}-${idx}`} role="option" aria-selected={!value}
+                className={cls + " vide" + (!value ? " on" : "")}
+                onMouseEnter={() => setSurvol(idx)} onMouseDown={(e) => { e.preventDefault(); appliquer(it); }}>{vide}</li>
+            );
+            if (it.type === "creer") return (
+              <li key="__creer" id={`${idBase}-${idx}`} role="option" aria-selected={false}
+                className={cls + " creer"}
+                onMouseEnter={() => setSurvol(idx)} onMouseDown={(e) => { e.preventDefault(); appliquer(it); }}>Créer « {q} »</li>
+            );
+            return (
+              <li key={it.o.value} id={`${idBase}-${idx}`} role="option" aria-selected={it.o.value === value}
+                className={cls + (it.o.value === value ? " on" : "")}
+                onMouseEnter={() => setSurvol(idx)} onMouseDown={(e) => { e.preventDefault(); appliquer(it); }}>{it.o.label}</li>
+            );
+          })}
+          {modifie && q && !filtres.length && !creerVisible && <li className="combo-opt muted">Aucun résultat</li>}
+        </ul>
+      )}
+    </div>
   );
 }
 
