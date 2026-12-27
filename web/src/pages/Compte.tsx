@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Download, Plus, Search, Split, X } from "lucide-react";
-import { api, dFr, Ecriture, errMsg, euros, pb, telechargerCsv } from "../pb";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeftRight, Download, Pencil, Plus, Search, Split, Trash2, X } from "lucide-react";
+import { api, Categorie, Classeur, dFr, Ecriture, errMsg, euros, ModePaiement, pb, SousCategorie, telechargerCsv, Tiers } from "../pb";
 import { useStore } from "../store";
 import EcritureForm from "../components/EcritureForm";
-import { Badge, Combo, Icone, Montant, Sel, Touche, Vide } from "../components/ui";
+import { Badge, Combo, compareTri, Erreur, Icone, Modal, Montant, Sel, Th, Touche, TriCol, Vide } from "../components/ui";
 
-const PERIODE_OPTIONS = [
+export const PERIODE_OPTIONS = [
   { value: "mois-cours", label: "Mois en cours" },
   { value: "mois-glissant", label: "Mois glissant" },
   { value: "mois-precedent", label: "Mois précédent" },
@@ -25,7 +25,7 @@ const PERIODE_OPTIONS = [
 function isoJour(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 
 // Bornes [du, au] (ISO "YYYY-MM-DD", "" = pas de borne) pour une période de PERIODE_OPTIONS.
-function bornesPeriode(cle: string): { du: string; au: string } {
+export function bornesPeriode(cle: string): { du: string; au: string } {
   if (cle === "tout") return { du: "", au: "" };
   const [unite, variante] = cle.split("-");
   const mois = unite === "mois" ? 1 : unite === "trimestre" ? 3 : unite === "semestre" ? 6 : 12;
@@ -43,87 +43,127 @@ function bornesPeriode(cle: string): { du: string; au: string } {
   return { du: isoJour(debut), au: isoJour(fin) };
 }
 
+/** Modification groupée : seuls les champs cochés sont appliqués à toutes les écritures sélectionnées. */
+function ModifierGroupe({ ids, refs, onClose, onSaved }: {
+  ids: string[];
+  refs: { categories: Categorie[]; sousCategories: SousCategorie[]; classeurs: Classeur[]; tiers: Tiers[]; modes: ModePaiement[] };
+  onClose: () => void; onSaved: () => void;
+}) {
+  const [tiersOn, setTiersOn] = useState(false);
+  const [tiers, setTiers] = useState("");
+  const [modeOn, setModeOn] = useState(false);
+  const [mode, setMode] = useState("");
+  const [catOn, setCatOn] = useState(false);
+  const [cat, setCat] = useState("");
+  const [sousCat, setSousCat] = useState("");
+  const [classeurOn, setClasseurOn] = useState(false);
+  const [classeur, setClasseur] = useState("");
+  const [rapprochementOn, setRapprochementOn] = useState(false);
+  const [rapprochement, setRapprochement] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const opt = (l: any[], lab: (x: any) => string) => l.map((x) => ({ value: x.id, label: lab(x) }));
+  const sousCats = refs.sousCategories.filter((s) => s.categorie === cat);
+
+  async function enregistrer() {
+    const data: any = {};
+    if (tiersOn) data.tiers = tiers;
+    if (modeOn) data.mode_paiement = mode;
+    if (catOn) { data.categorie = cat; data.sous_categorie = sousCat; }
+    if (classeurOn) data.classeur = classeur;
+    if (rapprochementOn) data.rapprochement = rapprochement;
+    if (!Object.keys(data).length) return setErr("Cochez au moins un champ à modifier.");
+    setErr(""); setBusy(true);
+    const res = await Promise.allSettled(ids.map((i) => pb.collection("ecritures").update(i, data)));
+    setBusy(false);
+    const echec = res.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    onSaved();
+    if (echec) setErr(`${res.filter((r) => r.status === "rejected").length} écriture(s) non modifiée(s) : ${errMsg(echec.reason)}`);
+    else onClose();
+  }
+
+  return (
+    <Modal titre={`Modifier ${ids.length} écriture(s)`} onClose={onClose}>
+      <p className="muted">Cochez les champs à modifier ; laissez la valeur vide pour l'effacer sur les écritures sélectionnées.</p>
+      <div className="grid">
+        <div className="champ-groupe">
+          <label className="check"><input type="checkbox" checked={tiersOn} onChange={(e) => setTiersOn(e.target.checked)} /> Tiers</label>
+          {tiersOn && <Combo value={tiers} onChange={setTiers} options={opt(refs.tiers, (t) => t.nom)} vide="(aucun)" />}
+        </div>
+        <div className="champ-groupe">
+          <label className="check"><input type="checkbox" checked={modeOn} onChange={(e) => setModeOn(e.target.checked)} /> Mode de paiement</label>
+          {modeOn && <Sel value={mode} onChange={setMode} options={opt(refs.modes, (m) => `${m.code} — ${m.nom_court}`)} />}
+        </div>
+        <div className="champ-groupe full">
+          <label className="check"><input type="checkbox" checked={catOn} onChange={(e) => setCatOn(e.target.checked)} /> Catégorie / sous-catégorie</label>
+          {catOn && (
+            <div className="champ-groupe-paire">
+              <Combo value={cat} onChange={(v) => { setCat(v); setSousCat(""); }} options={opt(refs.categories, (c) => c.nom_court)} vide="(aucune)" />
+              <Combo value={sousCat} onChange={setSousCat} options={opt(sousCats, (s) => s.nom_court)} disabled={!cat} vide="(aucune)" />
+            </div>
+          )}
+        </div>
+        <div className="champ-groupe">
+          <label className="check"><input type="checkbox" checked={classeurOn} onChange={(e) => setClasseurOn(e.target.checked)} /> Classeur</label>
+          {classeurOn && <Combo value={classeur} onChange={setClasseur} options={opt(refs.classeurs, (c) => c.nom_court)} vide="(aucun)" />}
+        </div>
+        <div className="champ-groupe">
+          <label className="check"><input type="checkbox" checked={rapprochementOn} onChange={(e) => setRapprochementOn(e.target.checked)} /> Rapprochement</label>
+          {rapprochementOn && <Sel value={rapprochement} onChange={setRapprochement} vide="Non pointée" options={[{ value: "B", label: "B — En banque" }]} />}
+        </div>
+      </div>
+      <Erreur msg={err} />
+      <div className="actions">
+        <span className="spacer" />
+        <button className="btn ghost" accessKey="a" title="Annuler (Alt+A)" onClick={onClose}>Annuler<Touche lettre="A" /></button>
+        <button className="btn primary" accessKey="s" title="Appliquer (Alt+S)" disabled={busy} onClick={enregistrer}>Appliquer<Touche lettre="S" /></button>
+      </div>
+    </Modal>
+  );
+}
+
 export default function ComptePage({ compteId }: { compteId: string }) {
   const st = useStore();
-  const storageKey = `mp_panes_${st.uid}`;
-  const [paneIds, setPaneIds] = useState<string[]>(() => {
-    try {
-      const l = JSON.parse(localStorage.getItem(storageKey) || "[]");
-      return Array.isArray(l) ? l.filter((x) => typeof x === "string") : [];
-    } catch { return []; }
-  });
+  const [id, setId] = useState(compteId || st.compteDefaut || "");
 
-  // Premier chargement (ou comptes supprimés) : compte par défaut, sinon premier compte visible.
+  // Ouverture d'un compte depuis le tableau de bord ou un lien externe : impose ce compte.
+  useEffect(() => { if (compteId) setId(compteId); }, [compteId]);
+
+  // Premier chargement (ou compte affiché supprimé) : compte par défaut, sinon premier compte visible.
+  // Ne doit pas écraser un changement de compte fait via le sélecteur de la liste.
   useEffect(() => {
     if (!st.comptes.length) return;
-    setPaneIds((p) => {
-      const valid = p.filter((pid) => st.comptes.some((c) => c.id === pid));
-      if (valid.length === p.length) return p;
-      if (valid.length) return valid;
-      const def = st.compte(st.compteDefaut) || st.comptes.find((c) => !c.cache) || st.comptes[0];
-      return def ? [def.id] : [];
-    });
-  }, [st.comptes, st.compteDefaut]);
-
-  // Ouverture d'un compte depuis le tableau de bord : ajoute sa liste si absente.
-  useEffect(() => {
-    if (!compteId) return;
-    setPaneIds((p) => (p.includes(compteId) ? p : [...p, compteId]));
-  }, [compteId]);
-
-  useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(paneIds)); } catch { /* stockage indisponible */ }
-  }, [paneIds, storageKey]);
+    setId((cur) => (st.comptes.some((c) => c.id === cur) ? cur : (st.compte(st.compteDefaut) || st.comptes.find((c) => !c.cache) || st.comptes[0])?.id || ""));
+  }, [st.comptes, st.compteDefaut]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!st.comptes.length) return <div className="page"><Vide>Aucun compte. Créez-en un dans <b>Référentiels › Comptes</b>.</Vide></div>;
 
-  const dispo = st.comptes.filter((c) => !paneIds.includes(c.id));
-  const ajouter = (id: string) => { if (id && !paneIds.includes(id)) setPaneIds((p) => [...p, id]); };
-  const fermer = (id: string) => setPaneIds((p) => p.filter((x) => x !== id));
-  const remplacer = (ancien: string, nouveau: string) => setPaneIds((p) => p.map((x) => (x === ancien ? nouveau : x)));
-  const deplacer = (id: string, delta: number) => setPaneIds((p) => {
-    const i = p.indexOf(id), j = i + delta;
-    if (i < 0 || j < 0 || j >= p.length) return p;
-    const copie = [...p];
-    [copie[i], copie[j]] = [copie[j], copie[i]];
-    return copie;
-  });
+  const ouvrirNouvelOnglet = (cid: string) => { if (cid) window.open(`#/compte/${cid}`, "_blank"); };
 
   return (
     <div className="page page-panes">
       <div className="page-head">
         <h1>Écritures</h1>
         <div className="tools">
-          {dispo.length > 0 && (
-            <div className="ajouter-liste">
-              <Plus size={16} />
-              <Combo value="" onChange={ajouter} vide={false} placeholder="Ajouter une liste…"
-                accessKey="l" title="Ajouter une liste à côté (Alt+L)"
-                options={dispo.map((c) => ({ value: c.id, label: c.nom_court }))} />
-            </div>
-          )}
+          <div className="ajouter-liste">
+            <Plus size={16} />
+            <Combo value="" onChange={ouvrirNouvelOnglet} vide={false} placeholder="Ouvrir une liste dans un nouvel onglet…"
+              accessKey="l" title="Ouvrir une liste dans un nouvel onglet (Alt+L)"
+              options={st.comptes.map((c) => ({ value: c.id, label: c.nom_court }))} />
+          </div>
         </div>
       </div>
-      <div className={"panes" + (paneIds.length <= 1 ? " solo" : "")}>
-        {paneIds.map((id, idx) => (
-          <ComptePanel
-            key={id}
-            compteId={id}
-            choixCompte={st.comptes.filter((c) => c.id === id || !paneIds.includes(c.id))}
-            onChangerCompte={(v) => remplacer(id, v)}
-            onFermer={paneIds.length > 1 ? () => fermer(id) : undefined}
-            onGauche={idx > 0 ? () => deplacer(id, -1) : undefined}
-            onDroite={idx < paneIds.length - 1 ? () => deplacer(id, 1) : undefined}
-          />
-        ))}
+      <div className="panes solo">
+        <ComptePanel compteId={id} choixCompte={st.comptes} onChangerCompte={setId} />
       </div>
     </div>
   );
 }
 
-function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauche, onDroite }: {
+function ComptePanel({ compteId, choixCompte, onChangerCompte }: {
   compteId: string; choixCompte: { id: string; nom_court: string; cache: boolean; owner: string }[];
-  onChangerCompte: (id: string) => void; onFermer?: () => void; onGauche?: () => void; onDroite?: () => void;
+  onChangerCompte: (id: string) => void;
 }) {
   const st = useStore();
   const compte = st.compte(compteId);
@@ -138,8 +178,14 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
   const [cat, setCat] = useState("");
   const [sousCat, setSousCat] = useState("");
   const [classeur, setClasseur] = useState("");
+  const [selection, setSelection] = useState<Set<string>>(new Set());
+  const [groupe, setGroupe] = useState(false);
+  const [tris, setTris] = useState<TriCol[]>([]);
+  const toutCocherRef = useRef<HTMLInputElement>(null);
   const droit = st.droit(id);
   const peutEcrire = droit === "owner" || droit === "editeur";
+
+  useEffect(() => setSelection(new Set()), [id]);
 
   const charger = useCallback(async () => {
     if (!id) return;
@@ -148,6 +194,7 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
     if (au) filtre += " && " + pb.filter("date <= {:d}", { d: au + " 23:59:59.999Z" });
     const l = await pb.collection("ecritures").getFullList<Ecriture>({ filter: filtre, sort: "date,created" });
     setEcritures(l);
+    setSelection((s) => new Set([...s].filter((sid) => l.some((e) => e.id === sid))));
   }, [id, du, au]);
 
   // Solde cumulé juste avant le début de la période affichée (évite de charger tout l'historique
@@ -173,13 +220,23 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
     return () => { fini = true; clearTimeout(t); unsub?.(); };
   }, [charger, id]);
 
+  const valeursTri = useMemo(() => ({
+    date: (e: any) => e.date,
+    tiers: (e: any) => (st.tiers.find((x) => x.id === e.tiers)?.nom || e.libelle || "").toLowerCase(),
+    categorie: (e: any) => (st.categories.find((x) => x.id === e.categorie)?.nom_court || "").toLowerCase(),
+    mode: (e: any) => (st.modes.find((x) => x.id === e.mode_paiement)?.code || "").toLowerCase(),
+    debit: (e: any) => e.debit,
+    credit: (e: any) => e.credit,
+    solde: (e: any) => e.solde,
+  }), [st.tiers, st.categories, st.modes]);
+
   // Solde progressif : accumulé depuis soldeDepart (solde juste avant Du), pas depuis le début de l'historique
   const lignes = useMemo(() => {
     let s = soldeDepart;
     const avecSolde = ecritures.map((e) => { s += e.credit - e.debit; return { ...e, solde: s }; });
     const nom = (l: any[], i: string, k = "nom_court") => l.find((x) => x.id === i)?.[k] || "";
     const qq = q.trim().toLowerCase();
-    return avecSolde.filter((e) => {
+    const filtrees = avecSolde.filter((e) => {
       if (statut === "n" ? e.rapprochement : statut && e.rapprochement !== statut) return false;
       if (cat && e.categorie !== cat && !(e.ventilations || []).some((v) => v.categorie === cat)) return false;
       if (sousCat && e.sous_categorie !== sousCat && !(e.ventilations || []).some((v) => v.sous_categorie === sousCat)) return false;
@@ -190,9 +247,33 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
       }
       return true;
     }).reverse();
-  }, [ecritures, soldeDepart, q, statut, cat, sousCat, classeur, st.tiers]);
+    return tris.length ? [...filtrees].sort((a, b) => compareTri(a, b, tris, valeursTri)) : filtrees;
+  }, [ecritures, soldeDepart, q, statut, cat, sousCat, classeur, st.tiers, tris, valeursTri]);
 
   const totaux = lignes.reduce((t, e) => ({ d: t.d + e.debit, c: t.c + e.credit }), { d: 0, c: 0 });
+  const selectionnees = lignes.filter((e) => selection.has(e.id));
+  const totauxSelection = selectionnees.reduce((t, e) => ({ d: t.d + e.debit, c: t.c + e.credit }), { d: 0, c: 0 });
+
+  useEffect(() => {
+    if (toutCocherRef.current) toutCocherRef.current.indeterminate = selection.size > 0 && selectionnees.length < lignes.length;
+  }, [selection, selectionnees.length, lignes.length]);
+
+  function cocherTout(coche: boolean) {
+    setSelection(coche ? new Set(lignes.map((e) => e.id)) : new Set());
+  }
+  function cocherUne(eid: string) {
+    setSelection((s) => { const n = new Set(s); n.has(eid) ? n.delete(eid) : n.add(eid); return n; });
+  }
+
+  async function supprimerSelection() {
+    if (!selection.size || !confirm(`Supprimer ${selection.size} écriture(s) ?`)) return;
+    const ids = [...selection];
+    const res = await Promise.allSettled(ids.map((i) => pb.collection("ecritures").delete(i)));
+    const echecs = res.filter((r) => r.status === "rejected").length;
+    setSelection(new Set());
+    charger(); st.reloadSoldes();
+    if (echecs) alert(`${echecs} écriture(s) n'ont pas pu être supprimées (ex. relevé rapproché).`);
+  }
 
   async function basculerB(e: Ecriture) {
     if (!peutEcrire || e.rapprochement === "E" || e.rapprochement === "R") return;
@@ -225,13 +306,6 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
         <div className="tools">
           <button className="icon-btn" accessKey="x" title="Exporter en CSV (Alt+X)" onClick={exporter}><Download size={18} /></button>
           {peutEcrire && <button className="btn primary" accessKey="n" title="Nouvelle écriture (Alt+N)" onClick={() => setEdit({ compte: id })}><Plus size={16} /> Écriture<Touche lettre="N" /></button>}
-          {(onGauche || onDroite) && (
-            <span className="pane-reordonner">
-              <button className="icon-btn" title="Déplacer vers la gauche" disabled={!onGauche} onClick={onGauche}><ChevronLeft size={18} /></button>
-              <button className="icon-btn" title="Déplacer vers la droite" disabled={!onDroite} onClick={onDroite}><ChevronRight size={18} /></button>
-            </span>
-          )}
-          {onFermer && <button className="icon-btn" accessKey="f" title="Fermer cette liste (Alt+F)" onClick={onFermer}><X size={18} /></button>}
         </div>
       </div>
       <div className="soldes-entete">
@@ -251,11 +325,35 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
         <Combo value={classeur} onChange={setClasseur} vide="Tous classeurs" options={refs.classeurs.map((c) => ({ value: c.id, label: c.nom_court }))} />
       </div>
 
+      {selection.size > 0 && (
+        <div className="barre-selection">
+          <b>{selection.size}</b> sélectionnée(s)
+          <span>Débit <Montant cents={totauxSelection.d} sens="d" /></span>
+          <span>Crédit <Montant cents={totauxSelection.c} sens="c" /></span>
+          <span>Net <Montant cents={totauxSelection.c - totauxSelection.d} /></span>
+          <span className="spacer" />
+          {peutEcrire && <button className="btn small" onClick={() => setGroupe(true)}><Pencil size={14} /> Modifier</button>}
+          {peutEcrire && <button className="btn small danger" onClick={supprimerSelection}><Trash2 size={14} /> Supprimer</button>}
+          <button className="icon-btn" title="Désélectionner" onClick={() => setSelection(new Set())}><X size={16} /></button>
+        </div>
+      )}
+
       {!lignes.length ? <Vide>Aucune écriture{ecritures.length ? " pour ces filtres" : ""}.</Vide> : (
         <div className="table-wrap">
           <table className="ecritures">
             <thead>
-              <tr><th></th><th>Date</th><th>Tiers / libellé</th><th className="hide-m">Catégorie</th><th className="hide-m">Mode</th><th className="num hide-m">Débit</th><th className="num hide-m">Crédit</th><th className="num only-m">Montant</th><th className="num hide-m">Solde</th></tr>
+              <tr>
+                <th style={{ width: 28 }}><input type="checkbox" ref={toutCocherRef} checked={lignes.length > 0 && selectionnees.length === lignes.length} onChange={(e) => cocherTout(e.target.checked)} aria-label="Tout sélectionner" /></th>
+                <th></th>
+                <Th id="date" tris={tris} onTri={setTris}>Date</Th>
+                <Th id="tiers" tris={tris} onTri={setTris}>Tiers / libellé</Th>
+                <Th id="categorie" tris={tris} onTri={setTris} className="hide-m">Catégorie</Th>
+                <Th id="mode" tris={tris} onTri={setTris} className="hide-m">Mode</Th>
+                <Th id="debit" tris={tris} onTri={setTris} className="num hide-m">Débit</Th>
+                <Th id="credit" tris={tris} onTri={setTris} className="num hide-m">Crédit</Th>
+                <th className="num only-m">Montant</th>
+                <Th id="solde" tris={tris} onTri={setTris} className="num hide-m">Solde</Th>
+              </tr>
             </thead>
             <tbody>
               {lignes.map((e) => {
@@ -267,6 +365,7 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
                 const dest = e.compte_destinataire ? st.compte(e.compte_destinataire)?.nom_court || "autre compte" : "";
                 return (
                   <tr key={e.id} onClick={() => peutEcrire && setEdit(e)} className={peutEcrire ? "cliquable" : ""}>
+                    <td onClick={(ev) => ev.stopPropagation()}><input type="checkbox" checked={selection.has(e.id)} onChange={() => cocherUne(e.id)} aria-label="Sélectionner" /></td>
                     <td onClick={(ev) => ev.stopPropagation()}><Badge statut={e.rapprochement} onClick={peutEcrire && !["E", "R"].includes(e.rapprochement) ? () => basculerB(e) : undefined} /></td>
                     <td className="date">{dFr(e.date)}</td>
                     <td>
@@ -291,7 +390,7 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
               })}
             </tbody>
             <tfoot>
-              <tr><td colSpan={2}></td><td>{lignes.length} écriture(s)</td><td className="hide-m"></td><td className="hide-m"></td>
+              <tr><td colSpan={3}></td><td>{lignes.length} écriture(s)</td><td className="hide-m"></td><td className="hide-m"></td>
                 <td className="num hide-m"><Montant cents={totaux.d} sens="d" /></td><td className="num hide-m"><Montant cents={totaux.c} sens="c" /></td><td className="num only-m"><Montant cents={totaux.c - totaux.d} /></td><td className="hide-m"></td></tr>
             </tfoot>
           </table>
@@ -299,6 +398,7 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte, onFermer, onGauch
       )}
 
       {edit && <EcritureForm mode="ecriture" initial={edit.id ? edit : null} compteDefaut={id} onClose={() => setEdit(null)} onSaved={() => { charger(); st.reloadSoldes(); }} />}
+      {groupe && <ModifierGroupe ids={[...selection]} refs={refs} onClose={() => setGroupe(false)} onSaved={() => { charger(); st.reloadSoldes(); setSelection(new Set()); }} />}
     </div>
   );
 }

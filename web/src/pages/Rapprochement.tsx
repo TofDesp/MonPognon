@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Lock, Pencil, Plus, Unlock } from "lucide-react";
 import { api, centsToInput, dFr, dIso, Ecriture, errMsg, euros, parseEuros, pb, Releve, toPbDate } from "../pb";
 import { useStore } from "../store";
-import { Erreur, Field, Modal, Montant, Sel, Touche, Vide } from "../components/ui";
+import { compareTri, Erreur, Field, Modal, Montant, Sel, Th, Touche, TriCol, Vide } from "../components/ui";
 
 const lendemain = (iso: string) => new Date(Date.parse(iso + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
 
@@ -41,7 +41,7 @@ function ReleveForm({ compteId, initial, precedent, onClose, onSaved }: {
         <Field label="N° de relevé"><input value={f.numero} onChange={(e) => set("numero", e.target.value)} /></Field>
         <span />
         <Field label="Du"><input type="date" value={f.date_debut} onChange={(e) => set("date_debut", e.target.value)} /></Field>
-        <Field label="Au"><input type="date" value={f.date_fin} onChange={(e) => set("date_fin", e.target.value)} /></Field>
+        <Field label="Au"><input type="date" value={f.date_fin} onChange={(e) => set("date_fin", e.target.value)} autoFocus /></Field>
         <Field label="Solde précédent"><input inputMode="decimal" value={f.solde_precedent} onChange={(e) => set("solde_precedent", e.target.value)} /></Field>
         <Field label="Solde final (calculé)"><input value={isNaN(sf) ? "—" : euros(sf)} disabled /></Field>
         <Field label="Total débit"><input inputMode="decimal" value={f.total_debit} onChange={(e) => set("total_debit", e.target.value)} placeholder="0,00" /></Field>
@@ -76,6 +76,7 @@ export default function Rapprochement({ compteId, setCompteId }: { compteId: str
   const [form, setForm] = useState<"new" | "edit" | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tris, setTris] = useState<TriCol[]>([]);
 
   const chargerReleves = useCallback(async (selectId?: string) => {
     if (!id) return;
@@ -105,6 +106,14 @@ export default function Rapprochement({ compteId, setCompteId }: { compteId: str
   }, [pointees, rel]);
   const ecart = rel ? calc.solde - rel.solde_final : 0;
 
+  const valeursTri = useMemo(() => ({
+    date: (e: Ecriture) => e.date,
+    libelle: (e: Ecriture) => ((st.tiers.find((x) => x.id === e.tiers)?.nom || "") + " " + e.libelle).toLowerCase(),
+    debit: (e: Ecriture) => e.debit,
+    credit: (e: Ecriture) => e.credit,
+  }), [st.tiers]);
+  const lignes = useMemo(() => (tris.length ? [...ecritures].sort((a, b) => compareTri(a, b, tris, valeursTri)) : ecritures), [ecritures, tris, valeursTri]);
+
   async function pointer(e: Ecriture) {
     if (!rel || rel.rapproche) return;
     const on = e.releve !== rel.id;
@@ -123,7 +132,7 @@ export default function Rapprochement({ compteId, setCompteId }: { compteId: str
   if (!id) return <div className="page"><Vide>Aucun compte modifiable.</Vide></div>;
 
   return (
-    <div className="page">
+    <div className="page page-panes">
       <div className="page-head">
         <h1>Rapprochement</h1>
         <select value={id} onChange={(e) => setCompteId(e.target.value)}>
@@ -155,29 +164,37 @@ export default function Rapprochement({ compteId, setCompteId }: { compteId: str
       )}
       <Erreur msg={err} />
 
-      {!rel ? <Vide>Créez un relevé pour commencer à pointer les écritures.</Vide> : !ecritures.length ? <Vide>Aucune écriture à pointer.</Vide> : (
-        <div className="table-wrap">
-          <table className="ecritures">
-            <thead><tr><th>Pointée</th><th>Date</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th></tr></thead>
-            <tbody>
-              {ecritures.map((e) => {
-                const t = st.tiers.find((x) => x.id === e.tiers);
-                const on = e.releve === relId;
-                const hors = rel && (e.date.slice(0, 10) > rel.date_fin.slice(0, 10));
-                return (
-                  <tr key={e.id} className={(on ? "pointee " : "") + (hors ? "hors " : "") + (rel.rapproche ? "" : "cliquable")} onClick={() => pointer(e)}>
-                    <td><input type="checkbox" checked={on} readOnly disabled={rel.rapproche} aria-label="Pointer" /></td>
-                    <td className="date">{dFr(e.date)}</td>
-                    <td><b>{t?.nom}</b> {e.libelle !== t?.nom && e.libelle} {e.num_cheque && <span className="tag">Chq {e.num_cheque}</span>}</td>
-                    <td className="num">{e.debit ? <Montant cents={e.debit} sens="d" /> : ""}</td>
-                    <td className="num">{e.credit ? <Montant cents={e.credit} sens="c" /> : ""}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <div className="zone-liste">
+        {!rel ? <Vide>Créez un relevé pour commencer à pointer les écritures.</Vide> : !ecritures.length ? <Vide>Aucune écriture à pointer.</Vide> : (
+          <div className="table-wrap">
+            <table className="ecritures">
+              <thead><tr>
+                <th>Pointée</th>
+                <Th id="date" tris={tris} onTri={setTris}>Date</Th>
+                <Th id="libelle" tris={tris} onTri={setTris}>Libellé</Th>
+                <Th id="debit" tris={tris} onTri={setTris} className="num">Débit</Th>
+                <Th id="credit" tris={tris} onTri={setTris} className="num">Crédit</Th>
+              </tr></thead>
+              <tbody>
+                {lignes.map((e) => {
+                  const t = st.tiers.find((x) => x.id === e.tiers);
+                  const on = e.releve === relId;
+                  const hors = rel && (e.date.slice(0, 10) > rel.date_fin.slice(0, 10));
+                  return (
+                    <tr key={e.id} className={(on ? "pointee " : "") + (hors ? "hors " : "") + (rel.rapproche ? "" : "cliquable")} onClick={() => pointer(e)}>
+                      <td><input type="checkbox" checked={on} readOnly disabled={rel.rapproche} aria-label="Pointer" /></td>
+                      <td className="date">{dFr(e.date)}</td>
+                      <td><b>{t?.nom}</b> {e.libelle !== t?.nom && e.libelle} {e.num_cheque && <span className="tag">Chq {e.num_cheque}</span>}</td>
+                      <td className="num">{e.debit ? <Montant cents={e.debit} sens="d" /> : ""}</td>
+                      <td className="num">{e.credit ? <Montant cents={e.credit} sens="c" /> : ""}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {form && <ReleveForm compteId={id} initial={form === "edit" ? rel : null}
         precedent={form === "new" ? releves[0] : undefined}

@@ -144,7 +144,7 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
               options={opt(comptesEcriture, (c) => c.nom_court + (c.owner !== st.uid ? " (partagé)" : ""))} />
           </Field>
           <Field label={mode === "budget" ? "Date de début" : "Date"}>
-            <input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} required />
+            <input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} required autoFocus />
           </Field>
           <Field label="Sens">
             <div className="seg">
@@ -153,7 +153,7 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
             </div>
           </Field>
           <Field label="Montant (€)">
-            <input inputMode="decimal" value={f.montant} onChange={(e) => set("montant", e.target.value)} placeholder="0,00" autoFocus />
+            <input inputMode="decimal" value={f.montant} onChange={(e) => set("montant", e.target.value)} placeholder="0,00" />
           </Field>
           <Field label="Tiers" warn={!!tiersNouveau} hint={tiersNouveau ? `« ${tiersNouveau} » n'existe pas : il sera créé à l'enregistrement.` : undefined}>
             <Combo value={f.tiers} onChange={choisirTiers} options={opt(refs.tiers, (t) => t.nom)} vide="(aucun)"

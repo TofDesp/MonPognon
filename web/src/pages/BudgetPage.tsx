@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Plus, Repeat } from "lucide-react";
 import { addMonths, api, Budget, centsToInput, debutDeMois, dFr, errMsg, MOIS, Occurrence, parseEuros, pb, today } from "../pb";
 import { useStore } from "../store";
 import EcritureForm from "../components/EcritureForm";
-import { Erreur, Field, Icone, Modal, Montant, Touche, Vide } from "../components/ui";
+import { compareTri, Erreur, Field, Icone, Modal, Montant, Th, Touche, TriCol, Vide } from "../components/ui";
 
 function Realiser({ occ, budget, onClose, onDone }: { occ: Occurrence; budget?: Budget; onClose: () => void; onDone: () => void }) {
   const [date, setDate] = useState(occ.date_prevue.slice(0, 10));
@@ -39,6 +39,7 @@ export default function BudgetPage() {
   const [voirRealisees, setVoirRealisees] = useState(false);
   const [edit, setEdit] = useState<any>(null);
   const [real, setReal] = useState<Occurrence | null>(null);
+  const [tris, setTris] = useState<TriCol[]>([]);
 
   const charger = useCallback(async () => {
     const fin = addMonths(debutDeMois(), nbMois);
@@ -66,8 +67,30 @@ export default function BudgetPage() {
     return b.recurrence + m;
   };
 
+  // Nombre d'occurrences par an, pour la projection annuelle (une écriture ponctuelle compte pour 1).
+  const occurrencesParAn = (b: Budget) => {
+    if (b.recurrence === "Mensuelle") return 12;
+    if (b.recurrence === "Trimestrielle") return 4;
+    if (b.recurrence === "Annuelle") return (b.mois || []).length || 1;
+    return 1;
+  };
+  const annuel = useMemo(() => budgets.reduce((t, b) => {
+    const n = occurrencesParAn(b);
+    return { entrees: t.entrees + b.credit * n, sorties: t.sorties + b.debit * n };
+  }, { entrees: 0, sorties: 0 }), [budgets]);
+
+  const valeursTri = useMemo(() => ({
+    libelle: (b: Budget) => (b.libelle || "").toLowerCase(),
+    compte: (b: Budget) => (st.compte(b.compte)?.nom_court || "").toLowerCase(),
+    recurrence: (b: Budget) => recurrenceLib(b).toLowerCase(),
+    debut: (b: Budget) => b.date,
+    fin: (b: Budget) => b.date_fin || "",
+    montant: (b: Budget) => b.credit - b.debit,
+  }), [st]); // eslint-disable-line react-hooks/exhaustive-deps
+  const budgetsTries = useMemo(() => (tris.length ? [...budgets].sort((a, b) => compareTri(a, b, tris, valeursTri)) : budgets), [budgets, tris, valeursTri]);
+
   return (
-    <div className="page">
+    <div className="page page-panes">
       <div className="page-head">
         <h1>Budget</h1>
         <div className="seg">
@@ -85,6 +108,7 @@ export default function BudgetPage() {
         </div>
       </div>
 
+      <div className="zone-liste">
       {onglet === "echeancier" ? (
         !Object.keys(parMois).length ? <Vide>Aucune échéance sur la période. Ajoutez des écritures de budget récurrentes.</Vide> : (
           Object.entries(parMois).map(([m, l]) => {
@@ -117,11 +141,25 @@ export default function BudgetPage() {
         )
       ) : (
         !budgets.length ? <Vide>Aucune écriture de budget.</Vide> : (
+          <>
+          <div className="kpis">
+            <div><small>Entrées / an</small><Montant cents={annuel.entrees} sens="c" /></div>
+            <div><small>Sorties / an</small><Montant cents={annuel.sorties} sens="d" /></div>
+            <div><small>Solde / an</small><Montant cents={annuel.entrees - annuel.sorties} /></div>
+            <div><small>Moyenne / mois</small><Montant cents={(annuel.entrees - annuel.sorties) / 12} /></div>
+          </div>
           <div className="table-wrap">
             <table className="ecritures">
-              <thead><tr><th>Libellé</th><th className="hide-m">Compte</th><th>Récurrence</th><th className="hide-m">Début</th><th className="hide-m">Fin</th><th className="num">Montant</th></tr></thead>
+              <thead><tr>
+                <Th id="libelle" tris={tris} onTri={setTris}>Libellé</Th>
+                <Th id="compte" tris={tris} onTri={setTris} className="hide-m">Compte</Th>
+                <Th id="recurrence" tris={tris} onTri={setTris}>Récurrence</Th>
+                <Th id="debut" tris={tris} onTri={setTris} className="hide-m">Début</Th>
+                <Th id="fin" tris={tris} onTri={setTris} className="hide-m">Fin</Th>
+                <Th id="montant" tris={tris} onTri={setTris} className="num">Montant</Th>
+              </tr></thead>
               <tbody>
-                {budgets.map((b) => (
+                {budgetsTries.map((b) => (
                   <tr key={b.id} className={peutEcrire(b.compte) ? "cliquable" : ""} onClick={() => peutEcrire(b.compte) && setEdit(b)}>
                     <td><b>{b.libelle || "—"}</b>{b.compte_destinataire && <span className="tag">virement</span>}</td>
                     <td className="hide-m">{st.compte(b.compte)?.nom_court}</td>
@@ -134,8 +172,10 @@ export default function BudgetPage() {
               </tbody>
             </table>
           </div>
+          </>
         )
       )}
+      </div>
 
       {edit && <EcritureForm mode="budget" initial={edit.id ? edit : null} onClose={() => setEdit(null)} onSaved={() => { charger(); st.reloadSoldes(); }} />}
       {real && <Realiser occ={real} budget={bud(real.budget)} onClose={() => setReal(null)} onDone={() => { charger(); st.reloadSoldes(); }} />}

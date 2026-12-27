@@ -4,6 +4,7 @@ import {
   Fuel, Train, Plane, Shirt, Gift, GraduationCap, Baby, Dog, Phone, Wifi, Zap, Droplets, Flame, Wrench,
   Hammer, Gamepad2, Music, Film, BookOpen, Dumbbell, Stethoscope, Pill, Umbrella, ShieldCheck, Receipt,
   Banknote, Wallet, CreditCard, TrendingUp, HandCoins, Coffee, Wine, Bike, Bus, Tv, Scissors, Sprout, Tag,
+  ChevronUp, ChevronDown,
 } from "lucide-react";
 
 export const ICONES: Record<string, React.ComponentType<any>> = {
@@ -57,11 +58,11 @@ export function Touche({ lettre }: { lettre: string }) {
   return <kbd className="touche" aria-hidden>{lettre}</kbd>;
 }
 
-export function Sel({ value, onChange, options, vide = "—", disabled }: {
-  value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; vide?: string | false; disabled?: boolean;
+export function Sel({ value, onChange, options, vide = "—", disabled, autoFocus }: {
+  value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; vide?: string | false; disabled?: boolean; autoFocus?: boolean;
 }) {
   return (
-    <select value={value || ""} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+    <select value={value || ""} onChange={(e) => onChange(e.target.value)} disabled={disabled} autoFocus={autoFocus}>
       {vide !== false && <option value="">{vide}</option>}
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
@@ -215,6 +216,49 @@ export function Badge({ statut, onClick }: { statut: string; onClick?: () => voi
     <button type="button" className={"badge st-" + (statut || "n")} title={titre[statut || ""]} onClick={onClick} disabled={!onClick}>
       {lib[statut || ""]}
     </button>
+  );
+}
+
+// ---------- Tri de tableaux (une ou plusieurs colonnes) ----------
+export type TriCol = { col: string; sens: 1 | -1 };
+
+/** Clic = trier sur cette seule colonne (bascule asc/desc/aucun). Maj+clic = ajouter/retirer
+ * cette colonne à un tri sur plusieurs colonnes, sans toucher aux autres. */
+export function alternerTri(tris: TriCol[], id: string, multi: boolean): TriCol[] {
+  const sansCette = tris.filter((t) => t.col !== id);
+  const actif = tris.find((t) => t.col === id);
+  const base = multi ? sansCette : [];
+  if (!actif) return [...base, { col: id, sens: 1 }];
+  if (actif.sens === 1) return [...base, { col: id, sens: -1 }];
+  return base;
+}
+
+export function compareTri<T>(a: T, b: T, tris: TriCol[], valeurs: Record<string, (x: T) => string | number | null | undefined>): number {
+  for (const t of tris) {
+    const get = valeurs[t.col];
+    if (!get) continue;
+    const va = get(a), vb = get(b);
+    if (va == null && vb == null) continue;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    const c = typeof va === "string" ? va.localeCompare(vb as string, "fr") : va < (vb as number) ? -1 : va > (vb as number) ? 1 : 0;
+    if (c) return c * t.sens;
+  }
+  return 0;
+}
+
+/** En-tête de colonne triable (clic / Maj+clic : voir `alternerTri`). */
+export function Th({ id, tris, onTri, children, className }: {
+  id: string; tris: TriCol[]; onTri: (t: TriCol[]) => void; children?: React.ReactNode; className?: string;
+}) {
+  const idx = tris.findIndex((t) => t.col === id);
+  const actif = idx >= 0 ? tris[idx] : undefined;
+  return (
+    <th className={"tri" + (className ? " " + className : "")} title="Trier (Maj+clic : trier sur plusieurs colonnes)"
+      onClick={(e) => onTri(alternerTri(tris, id, e.shiftKey))}>
+      <span>{children}</span>
+      {actif && <span className="tri-ind">{actif.sens === 1 ? <ChevronUp size={12} /> : <ChevronDown size={12} />}{tris.length > 1 && <sup>{idx + 1}</sup>}</span>}
+    </th>
   );
 }
 

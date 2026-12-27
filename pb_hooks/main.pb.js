@@ -278,6 +278,34 @@ routerAdd("GET", "/api/mp/stats", (e) => {
   return e.json(200, rows.map((r) => ({ categorie: r.categorie, debit: r.debit, credit: r.credit })));
 }, $apis.requireAuth());
 
+// Nombre d'écritures par tiers (tous comptes accessibles), pour la liste des tiers
+routerAdd("GET", "/api/mp/tiers/comptages", (e) => {
+  const acces = "(c.owner = {:u} OR EXISTS (SELECT 1 FROM json_each(c.lecteurs) WHERE value = {:u}) OR EXISTS (SELECT 1 FROM json_each(c.editeurs) WHERE value = {:u}))";
+  const rows = arrayOf(new DynamicModel({ tiers: "", n: 0 }));
+  e.app.db().newQuery(`
+    SELECT e.tiers AS tiers, COUNT(*) AS n FROM ecritures e
+    WHERE e.tiers != '' AND e.compte IN (SELECT c.id FROM comptes c WHERE ${acces})
+    GROUP BY e.tiers`).bind({ u: e.auth.id }).all(rows);
+  const out = {};
+  for (const r of rows) out[r.tiers] = r.n;
+  return e.json(200, out);
+}, $apis.requireAuth());
+
+// Nombre d'écritures par catégorie ou sous-catégorie (tous comptes accessibles), pour les référentiels
+routerAdd("GET", "/api/mp/comptages/{champ}", (e) => {
+  const champ = e.request.pathValue("champ");
+  if (champ !== "categorie" && champ !== "sous_categorie") throw new BadRequestError("Champ invalide.");
+  const acces = "(c.owner = {:u} OR EXISTS (SELECT 1 FROM json_each(c.lecteurs) WHERE value = {:u}) OR EXISTS (SELECT 1 FROM json_each(c.editeurs) WHERE value = {:u}))";
+  const rows = arrayOf(new DynamicModel({ v: "", n: 0 }));
+  e.app.db().newQuery(`
+    SELECT e.${champ} AS v, COUNT(*) AS n FROM ecritures e
+    WHERE e.${champ} != '' AND e.compte IN (SELECT c.id FROM comptes c WHERE ${acces})
+    GROUP BY e.${champ}`).bind({ u: e.auth.id }).all(rows);
+  const out = {};
+  for (const r of rows) out[r.v] = r.n;
+  return e.json(200, out);
+}, $apis.requireAuth());
+
 // Valider le rapprochement d'un relevé
 routerAdd("POST", "/api/mp/releves/{id}/valider", (e) => {
   const u = require(`${__hooks}/mp_utils.js`);
