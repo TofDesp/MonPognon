@@ -171,13 +171,13 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
             <input value={f.libelle} onChange={(e) => set("libelle", e.target.value)} />
           </Field>
           {!ventiler && <>
-            <Field label="Catégorie">
+            <Field label="Catégorie" full>
               <Combo value={f.categorie} onChange={(v) => setF((p) => ({ ...p, categorie: v, sous_categorie: "" }))} options={opt(catsFiltrees, (c) => c.nom_court)} vide="(aucune)" />
             </Field>
-            <Field label="Sous-catégorie">
+            <Field label="Sous-catégorie" full>
               <Combo value={f.sous_categorie} onChange={(v) => set("sous_categorie", v)} options={opt(sousCats(f.categorie), (s) => s.nom_court)} disabled={!f.categorie} vide="(aucune)" />
             </Field>
-            <Field label="Classeur">
+            <Field label="Classeur" full>
               <Combo value={f.classeur} onChange={(v) => set("classeur", v)} options={opt(refs.classeurs, (c) => c.nom_court)} vide="(aucun)" />
             </Field>
           </>}
@@ -193,7 +193,7 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
             </Field>
           )}
           <Field label="Description" full>
-            <textarea rows={2} value={f.description} onChange={(e) => set("description", e.target.value)} />
+            <textarea rows={4} value={f.description} onChange={(e) => set("description", e.target.value)} />
           </Field>
         </div>
 

@@ -256,7 +256,6 @@ td.only-m .sous { font-size: .75rem; opacity: .8; }
   .modal { border-radius: 0; min-height: 100vh; }
   .kpis { grid-template-columns: 1fr; }
   .page-head .tools { margin-left: 0; }
-  .filtres input[type="date"] { flex: 1 1 140px; }
   .page-panes { height: auto; }
   .panes { flex-direction: column; overflow-x: visible; flex: none; }
   .pane, .panes.solo .pane { min-width: 0; max-width: 100%; }

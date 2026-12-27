@@ -239,6 +239,20 @@ routerAdd("GET", "/api/mp/soldes", (e) => {
   return e.json(200, out);
 }, $apis.requireAuth());
 
+// Solde cumulé d'un compte avant une date donnée (point de départ du solde progressif
+// quand l'écran n'affiche qu'une période récente, pour éviter de charger tout l'historique)
+routerAdd("GET", "/api/mp/comptes/{id}/solde-avant", (e) => {
+  const u = require(`${__hooks}/mp_utils.js`);
+  const compteId = e.request.pathValue("id");
+  if (!u.droitCompte(e.app, compteId, e.auth.id)) throw new ForbiddenError("Accès refusé.");
+  const compte = e.app.findRecordById("comptes", compteId);
+  const avant = (e.request.url.query().get("avant") || "0000-01-01") + " 00:00:00.000Z";
+  const res = new DynamicModel({ s: 0 });
+  e.app.db().newQuery("SELECT COALESCE(SUM(credit - debit), 0) AS s FROM ecritures WHERE compte = {:c} AND date < {:d}")
+    .bind({ c: compteId, d: avant }).one(res);
+  return e.json(200, { solde: compte.getInt("solde_initial") + res.s });
+}, $apis.requireAuth());
+
 // Dépenses / revenus par catégorie (hors virements, ventilations éclatées)
 routerAdd("GET", "/api/mp/stats", (e) => {
   const acces = "(c.owner = {:u} OR EXISTS (SELECT 1 FROM json_each(c.lecteurs) WHERE value = {:u}) OR EXISTS (SELECT 1 FROM json_each(c.editeurs) WHERE value = {:u}))";
