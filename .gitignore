@@ -3,3 +3,4 @@ pocketbase
 pocketbase.exe
 web/node_modules/
 *.zip
+*.log

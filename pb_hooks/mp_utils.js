@@ -40,7 +40,8 @@ function controleMontants(r) {
   const d = r.getInt("debit"), c = r.getInt("credit");
   if (d < 0 || c < 0) throw new BadRequestError("Les montants doivent être positifs.");
   if (d > 0 && c > 0) throw new BadRequestError("Une écriture est soit au débit, soit au crédit.");
-  if (d === 0 && c === 0) throw new BadRequestError("Le montant est obligatoire.");
+  // Un montant nul est autorisé : il sert à catégoriser des mouvements sans impact sur le solde
+  // (ex. espèces reçues puis remboursées par virement), typiquement via une ventilation équilibrée.
   const v = getJSON(r, "ventilations");
   if (v && v.length) {
     let solde = 0;
@@ -110,14 +111,14 @@ function datesOccurrences(b) {
 
 function regenererOccurrences(app, b) {
   const existantes = app.findRecordsByFilter("budget_occurrences", "budget = {:b}", "", 0, 0, { b: b.id });
-  const realisees = {};
+  const conservees = {};
   for (const o of existantes) {
-    if (o.getBool("realisee")) realisees[o.getString("date_prevue").slice(0, 10)] = true;
+    if (o.getBool("realisee") || o.getBool("ignoree")) conservees[o.getString("date_prevue").slice(0, 10)] = true;
     else app.delete(o);
   }
   const col = app.findCollectionByNameOrId("budget_occurrences");
   for (const ds of datesOccurrences(b)) {
-    if (realisees[ds.slice(0, 10)]) continue;
+    if (conservees[ds.slice(0, 10)]) continue;
     const o = new Record(col);
     o.set("budget", b.id);
     o.set("compte", b.getString("compte"));

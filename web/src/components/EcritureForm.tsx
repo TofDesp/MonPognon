@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { centsToInput, dIso, errMsg, euros, MOIS, parseEuros, pb, toPbDate, today } from "../pb";
+import { centsToInput, dFr, dIso, errMsg, euros, MOIS, parseEuros, pb, Releve, toPbDate, today } from "../pb";
 import { useStore } from "../store";
 import { Combo, Erreur, Field, Modal, Sel, Touche } from "./ui";
 
@@ -27,7 +27,7 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
     num_facture: i.num_facture || "", date_facture: dIso(i.date_facture),
     periode_facture_debut: dIso(i.periode_facture_debut), periode_facture_fin: dIso(i.periode_facture_fin),
     compte_destinataire: i.compte_destinataire || "",
-    rapprochement: i.rapprochement || "",
+    rapprochement: i.rapprochement || "", releve: i.releve || "",
     recurrence: i.recurrence || "Mensuelle", date_fin: dIso(i.date_fin), nb_occurrences: i.nb_occurrences || "",
     jour_du_mois: i.jour_du_mois || "", mois: (i.mois || []) as number[],
   });
@@ -43,11 +43,18 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [prochainCheque, setProchainCheque] = useState("");
+  // Verrou réel : une écriture n'est bloquée en modification que si elle appartient à un relevé déjà
+  // rapproché (même règle que côté serveur). Tant que ce n'est pas le cas, on suppose verrouillé par
+  // prudence (pas de flash d'un formulaire éditable qui se bloque juste après).
+  const [releveVerrou, setReleveVerrou] = useState(!!i.releve);
 
   const refs = st.refsDe(f.compte);
   const set = (k: string, v: any) => setF((p) => ({ ...p, [k]: v }));
-  const verrouille = mode === "ecriture" && (i.rapprochement === "R");
+  const verrouille = mode === "ecriture" && releveVerrou;
   const modeChoisi = refs.modes.find((m) => m.id === f.mode_paiement);
+  const estVirement = modeChoisi?.code === "VIR";
+  const nomLongCompte = (cid: string) => { const c = st.comptes.find((x) => x.id === cid); return c?.nom_long || c?.nom_court || ""; };
+  const libelleVirement = (depart: string, arrivee: string) => (depart && arrivee ? `${nomLongCompte(depart)} vers ${nomLongCompte(arrivee)}` : "");
 
   // Pré-remplissage par tiers
   const choisirTiers = (id: string) => {
@@ -71,6 +78,28 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
       .catch(() => setProchainCheque("1"));
   }, [f.compte, modeChoisi?.id, mode]);
 
+  // Verrou réel de l'écriture : rapproché uniquement si le relevé lié est lui-même rapproché.
+  useEffect(() => {
+    if (mode !== "ecriture" || !i.releve) { setReleveVerrou(false); return; }
+    let actif = true;
+    pb.collection("releves").getOne<Releve>(i.releve)
+      .then((r) => { if (actif) setReleveVerrou(!!r.rapproche); })
+      .catch(() => { if (actif) setReleveVerrou(false); });
+    return () => { actif = false; };
+  }, [mode, i.releve]);
+
+  // Relevés du compte pouvant être associés à l'écriture (hors ceux déjà rapprochés, sauf celui déjà lié).
+  const [releves, setReleves] = useState<Releve[]>([]);
+  useEffect(() => {
+    if (mode !== "ecriture" || !f.compte) { setReleves([]); return; }
+    let actif = true;
+    pb.collection("releves").getFullList<Releve>({ filter: pb.filter("compte = {:c}", { c: f.compte }), sort: "-date_fin" })
+      .then((l) => { if (actif) setReleves(l); }).catch(() => { if (actif) setReleves([]); });
+    return () => { actif = false; };
+  }, [mode, f.compte]);
+  const releveOptions = releves.filter((r) => !r.rapproche || r.id === f.releve)
+    .map((r) => ({ value: r.id, label: `N° ${r.numero} — ${dFr(r.date_debut)} au ${dFr(r.date_fin)}` }));
+
   const montantCents = parseEuros(f.montant);
   const totalLignes = useMemo(() => lignes.reduce((s, l) => {
     const m = parseEuros(l.montant) || 0;
@@ -85,7 +114,7 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
   async function enregistrer() {
     setErr("");
     if (!f.compte) return setErr("Choisissez un compte.");
-    if (isNaN(montantCents) || montantCents <= 0) return setErr("Montant invalide.");
+    if (isNaN(montantCents) || montantCents < 0) return setErr("Montant invalide.");
     if (ventiler && reste !== 0) return setErr(`Ventilation : il reste ${euros(reste)} à répartir.`);
     setBusy(true);
     let tiersId = f.tiers;
@@ -110,7 +139,8 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
     };
     if (mode === "ecriture") {
       data.num_cheque = f.num_cheque;
-      if (!i.id || (i.rapprochement !== "E" && i.rapprochement !== "R")) data.rapprochement = f.rapprochement;
+      // "En cours" (E) est un état transitoire du module Rapprochement : on ne le touche pas depuis ce formulaire.
+      if (i.rapprochement !== "E") { data.rapprochement = f.rapprochement; data.releve = f.releve || ""; }
     } else {
       Object.assign(data, {
         recurrence: f.recurrence, date_fin: toPbDate(f.date_fin),
@@ -140,7 +170,10 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
       <fieldset disabled={verrouille || busy} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); enregistrer(); } }}>
         <div className="grid">
           <Field label="Compte">
-            <Sel value={f.compte} onChange={(v) => set("compte", v)} vide={false}
+            <Sel value={f.compte} onChange={(v) => setF((p) => ({
+              ...p, compte: v,
+              libelle: estVirement && p.compte_destinataire ? libelleVirement(v, p.compte_destinataire) : p.libelle,
+            }))} vide={false}
               options={opt(comptesEcriture, (c) => c.nom_court + (c.owner !== st.uid ? " (partagé)" : ""))} />
           </Field>
           <Field label={mode === "budget" ? "Date de début" : "Date"}>
@@ -160,7 +193,20 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
               libre={tiersNouveau} onCreerLibre={(texte) => { set("tiers", ""); setTiersNouveau(texte); }} />
           </Field>
           <Field label="Mode de paiement">
-            <Sel value={f.mode_paiement} onChange={(v) => set("mode_paiement", v)} options={opt(refs.modes, (m) => `${m.code} — ${m.nom_court}`)} />
+            <Sel value={f.mode_paiement} onChange={(v) => {
+              const m = refs.modes.find((x) => x.id === v);
+              setF((p) => ({
+                ...p, mode_paiement: v,
+                libelle: m?.code === "VIR" && p.compte_destinataire ? libelleVirement(p.compte, p.compte_destinataire) : p.libelle,
+              }));
+            }} options={opt(refs.modes, (m) => `${m.code} — ${m.nom_court}`)} />
+          </Field>
+          <Field label="Virement vers le compte" hint="Crée automatiquement l'écriture inverse sur le compte destinataire">
+            <Sel value={f.compte_destinataire} onChange={(v) => setF((p) => ({
+              ...p, compte_destinataire: v,
+              libelle: estVirement && v ? libelleVirement(p.compte, v) : p.libelle,
+            }))} disabled={!estVirement} vide="(pas un virement)"
+              options={opt(comptesEcriture.filter((c) => c.id !== f.compte), (c) => c.nom_court)} />
           </Field>
           {mode === "ecriture" && modeChoisi?.est_cheque && (
             <Field label="N° de chèque" hint={!f.num_cheque && prochainCheque ? `Vide = n° ${prochainCheque} attribué automatiquement` : undefined}>
@@ -181,16 +227,18 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
               <Combo value={f.classeur} onChange={(v) => set("classeur", v)} options={opt(refs.classeurs, (c) => c.nom_court)} vide="(aucun)" />
             </Field>
           </>}
-          <Field label="Virement vers le compte" hint="Crée automatiquement l'écriture inverse sur le compte destinataire">
-            <Sel value={f.compte_destinataire} onChange={(v) => set("compte_destinataire", v)} vide="(pas un virement)"
-              options={opt(comptesEcriture.filter((c) => c.id !== f.compte), (c) => c.nom_court)} />
-          </Field>
           {mode === "ecriture" && (
-            <Field label="Rapprochement">
-              {i.rapprochement === "E" || i.rapprochement === "R"
-                ? <input value={i.rapprochement === "R" ? "R — Rapprochée" : "E — En cours"} disabled />
-                : <Sel value={f.rapprochement} onChange={(v) => set("rapprochement", v)} vide="Non pointée" options={[{ value: "B", label: "B — En banque" }]} />}
-            </Field>
+            <>
+              <Field label="Rapprochement" hint={i.rapprochement !== "E" ? "« Rapprochée » peut être choisi directement ici, sans passer par le module Rapprochement" : undefined}>
+                {i.rapprochement === "E"
+                  ? <input value="E — En cours" disabled />
+                  : <Sel value={f.rapprochement} onChange={(v) => set("rapprochement", v)} vide="Non pointée"
+                      options={[{ value: "B", label: "B — En banque" }, { value: "R", label: "R — Rapprochée" }]} />}
+              </Field>
+              <Field label="Relevé (optionnel)">
+                <Combo value={f.releve} onChange={(v) => set("releve", v)} disabled={i.rapprochement === "E"} vide="(aucun)" options={releveOptions} />
+              </Field>
+            </>
           )}
           <Field label="Description" full>
             <textarea rows={4} value={f.description} onChange={(e) => set("description", e.target.value)} />

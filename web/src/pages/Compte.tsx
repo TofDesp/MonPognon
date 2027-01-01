@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Download, Pencil, Plus, Search, Split, Trash2, X } from "lucide-react";
-import { api, Categorie, Classeur, dFr, Ecriture, errMsg, euros, ModePaiement, pb, SousCategorie, telechargerCsv, Tiers } from "../pb";
+import { api, Categorie, Classeur, dFr, dIso, Ecriture, errMsg, euros, ModePaiement, pb, SousCategorie, telechargerCsv, Tiers } from "../pb";
 import { useStore } from "../store";
 import EcritureForm from "../components/EcritureForm";
 import { Badge, Combo, compareTri, Erreur, Icone, Modal, Montant, Sel, Th, Touche, TriCol, Vide } from "../components/ui";
@@ -18,15 +18,32 @@ export const PERIODE_OPTIONS = [
   { value: "annee-cours", label: "Année en cours" },
   { value: "annee-glissant", label: "Année glissante" },
   { value: "annee-precedent", label: "Année précédente" },
+  { value: "depuis", label: "Depuis une date…" },
+  { value: "depuis-ans", label: "Remonter de N année(s)…" },
+  { value: "personnalisee", label: "Période personnalisée (du / au)…" },
   { value: "tout", label: "Tout l'historique" },
 ];
 
 // Format "YYYY-MM-DD" en heure locale (surtout pas toISOString, qui convertit en UTC et décale la date).
 function isoJour(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 
-// Bornes [du, au] (ISO "YYYY-MM-DD", "" = pas de borne) pour une période de PERIODE_OPTIONS.
-export function bornesPeriode(cle: string): { du: string; au: string } {
-  if (cle === "tout") return { du: "", au: "" };
+// Date par défaut proposée pour "Depuis une date" : le 1er janvier de l'année précédente (n-1).
+export function premierJourAnneePrecedente(): string { return `${new Date().getFullYear() - 1}-01-01`; }
+
+// Bornes [du, au] (ISO "YYYY-MM-DD") pour une période de PERIODE_OPTIONS. "Tout l'historique" renvoie
+// des bornes larges et fixes plutôt que des bornes vides, pour que la date soit toujours affichée.
+// `depuis` : date de départ choisie librement (période "depuis" et "personnalisee"). `ans` : nombre
+// d'années à remonter depuis aujourd'hui (période "depuis-ans"). `auPerso` : date de fin choisie
+// librement (période "personnalisee" uniquement ; "depuis"/"depuis-ans" n'ont pas de borne de fin propre).
+export function bornesPeriode(cle: string, depuis?: string, ans?: number, auPerso?: string): { du: string; au: string } {
+  if (cle === "depuis") return { du: depuis || "", au: "" };
+  if (cle === "depuis-ans") {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - (ans || 1));
+    return { du: isoJour(d), au: "" };
+  }
+  if (cle === "personnalisee") return { du: depuis || "", au: auPerso || "" };
+  if (cle === "tout") return { du: "2000-01-01", au: "2999-12-31" };
   const [unite, variante] = cle.split("-");
   const mois = unite === "mois" ? 1 : unite === "trimestre" ? 3 : unite === "semestre" ? 6 : 12;
   const auj = new Date();
@@ -41,6 +58,61 @@ export function bornesPeriode(cle: string): { du: string; au: string } {
   const debut = new Date(Math.floor(debutMoisAbs / 12), debutMoisAbs % 12, 1);
   const fin = new Date(debut.getFullYear(), debut.getMonth() + mois, 0);
   return { du: isoJour(debut), au: isoJour(fin) };
+}
+
+// Plafonne la borne de fin à aujourd'hui quand on ne veut pas voir les écritures futures (case décochée) ;
+// sinon la laisse telle quelle (les écritures datées dans le futur restent visibles).
+export function plafonnerFutures(au: string, futures: boolean): string {
+  if (futures) return au;
+  const aujourdhui = isoJour(new Date());
+  return !au || au > aujourdhui ? aujourdhui : au;
+}
+
+/** Sélecteur de période : une liste de périodes usuelles sert de raccourci pour préremplir les deux dates
+ * (début/fin), qui restent toujours saisissables librement ensuite, quelle que soit la période choisie dans
+ * la liste. Une case à cocher « Écritures futures » (cochée par défaut) permet d'exclure les écritures datées
+ * après aujourd'hui sans avoir à modifier les dates affichées. */
+export function SelecteurPeriode({ periode, depuis, ans, au, onPeriode, onDepuis, onAns, onAu, videLabel, futures, onFutures }: {
+  periode: string; depuis: string; ans: string; au: string;
+  onPeriode: (v: string) => void; onDepuis: (v: string) => void; onAns: (v: string) => void; onAu: (v: string) => void;
+  videLabel?: string; futures?: boolean; onFutures?: (v: boolean) => void;
+}) {
+  function choisirPeriode(v: string) {
+    const depuisBase = v === "depuis" || v === "personnalisee" ? depuis || premierJourAnneePrecedente() : depuis;
+    const auBase = v === "personnalisee" ? au || isoJour(new Date()) : au;
+    const ansBase = parseInt(ans, 10) || 1;
+    const bornes = bornesPeriode(v, depuisBase, ansBase, auBase);
+    onDepuis(bornes.du);
+    onAu(bornes.au);
+    if (v === "depuis-ans" && !ans) onAns("1");
+    onPeriode(v);
+  }
+  function choisirAns(v: string) {
+    onAns(v);
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - (parseInt(v, 10) || 1));
+    onDepuis(isoJour(d));
+  }
+  return (
+    <>
+      <Sel value={periode} onChange={choisirPeriode} vide={videLabel || false} options={PERIODE_OPTIONS} />
+      {periode === "depuis-ans" && (
+        <label className="ans-depuis">
+          <input type="number" min={1} max={99} value={ans} onChange={(e) => choisirAns(e.target.value)} /> an(s)
+        </label>
+      )}
+      <span className="periode-perso">
+        <input type="date" className="date-depuis" value={depuis} onChange={(e) => onDepuis(e.target.value)} />
+        <span className="muted">au</span>
+        <input type="date" className="date-depuis" value={au} onChange={(e) => onAu(e.target.value)} />
+      </span>
+      {onFutures && (
+        <label className="check futures-check">
+          <input type="checkbox" checked={futures !== false} onChange={(e) => onFutures(e.target.checked)} /> Écritures futures
+        </label>
+      )}
+    </>
+  );
 }
 
 /** Modification groupée : seuls les champs cochés sont appliqués à toutes les écritures sélectionnées. */
@@ -171,8 +243,30 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte }: {
   const [ecritures, setEcritures] = useState<Ecriture[]>([]);
   const [edit, setEdit] = useState<any>(null);
   const [q, setQ] = useState("");
-  const [periode, setPeriode] = useState("annee-glissant");
-  const { du, au } = useMemo(() => bornesPeriode(periode), [periode]);
+  // Période mémorisée par compte pour la session : chaque compte garde la sienne quand on bascule de
+  // l'un à l'autre. Tant qu'on n'a pas changé la période dans cette session, on part de celle définie
+  // par défaut sur le compte (Référentiels › Comptes), sinon "Année glissante".
+  const [periodes, setPeriodes] = useState<Record<string, string>>({});
+  const [depuisDates, setDepuisDates] = useState<Record<string, string>>({});
+  const [ansValeurs, setAnsValeurs] = useState<Record<string, string>>({});
+  const [auPersoDates, setAuPersoDates] = useState<Record<string, string>>({});
+  const [futures, setFutures] = useState(true);
+  const periode = periodes[id] || compte?.periode_defaut || "annee-glissant";
+  const setPeriode = (v: string) => setPeriodes((p) => ({ ...p, [id]: v }));
+  const ans = ansValeurs[id] ?? String(compte?.periode_defaut_ans || 1);
+  const setAns = (v: string) => setAnsValeurs((p) => ({ ...p, [id]: v }));
+  // Bornes proposées par défaut pour ce compte tant qu'on n'a pas encore choisi/modifié de dates dans cette
+  // session : recalculées à chaque affichage pour que les périodes relatives ("Année glissante"…) restent à
+  // jour, plutôt que figées à la date d'enregistrement du compte.
+  const bornesDefaut = useMemo(
+    () => bornesPeriode(periode, dIso(compte?.periode_defaut_date), parseInt(ans, 10), dIso(compte?.periode_defaut_date_fin)),
+    [periode, ans, compte?.periode_defaut_date, compte?.periode_defaut_date_fin]
+  );
+  const du = depuisDates[id] ?? bornesDefaut.du;
+  const setDepuisDate = (v: string) => setDepuisDates((p) => ({ ...p, [id]: v }));
+  const auBrut = auPersoDates[id] ?? bornesDefaut.au;
+  const setAuPerso = (v: string) => setAuPersoDates((p) => ({ ...p, [id]: v }));
+  const au = useMemo(() => plafonnerFutures(auBrut, futures), [auBrut, futures]);
   const [soldeDepart, setSoldeDepart] = useState(0);
   const [statut, setStatut] = useState("");
   const [cat, setCat] = useState("");
@@ -201,13 +295,13 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte }: {
   // pour calculer le solde progressif quand on ne voit qu'une fenêtre récente).
   useEffect(() => {
     if (!id) return;
-    if (!du) { setSoldeDepart(compte?.solde_initial || 0); return; }
+    if (!du || periode === "tout") { setSoldeDepart(compte?.solde_initial || 0); return; }
     let actif = true;
     api<{ solde: number }>(`/comptes/${id}/solde-avant?avant=${du}`)
       .then((r) => { if (actif) setSoldeDepart(r.solde); })
       .catch(() => { if (actif) setSoldeDepart(compte?.solde_initial || 0); });
     return () => { actif = false; };
-  }, [id, du, compte?.solde_initial]);
+  }, [id, du, periode, compte?.solde_initial]);
 
   useEffect(() => {
     charger();
@@ -317,7 +411,8 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte }: {
 
       <div className="filtres">
         <label className="recherche"><Search size={16} /><input placeholder="Rechercher (libellé, tiers, montant…)" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <Sel value={periode} onChange={setPeriode} vide={false} options={PERIODE_OPTIONS} />
+        <SelecteurPeriode periode={periode} depuis={du} ans={ans} au={auBrut} onPeriode={setPeriode} onDepuis={setDepuisDate} onAns={setAns} onAu={setAuPerso}
+          futures={futures} onFutures={setFutures} />
         <Sel value={statut} onChange={setStatut} vide="Tous statuts" options={[{ value: "n", label: "Non pointées" }, { value: "B", label: "B — En banque" }, { value: "E", label: "E — En cours" }, { value: "R", label: "R — Rapprochées" }]} />
         <Combo value={cat} onChange={setCat} vide="Toutes catégories" options={refs.categories.map((c) => ({ value: c.id, label: c.nom_court }))} />
         <Combo value={sousCat} onChange={setSousCat} vide="Toutes sous-catégories"

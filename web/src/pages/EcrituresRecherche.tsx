@@ -3,7 +3,7 @@ import { Search } from "lucide-react";
 import { dFr, Ecriture, euros, pb } from "../pb";
 import { useStore } from "../store";
 import { Badge, Combo, compareTri, Montant, Sel, Th, TriCol, Vide } from "../components/ui";
-import { bornesPeriode, PERIODE_OPTIONS } from "./Compte";
+import { bornesPeriode, plafonnerFutures, SelecteurPeriode } from "./Compte";
 
 /** Recherche d'écritures sur tous les comptes accessibles, filtrée par texte libre (tiers, catégorie, sous-catégorie, classeur, mode…). */
 export default function EcrituresRecherchePage({ q: qInitial }: { q: string }) {
@@ -11,7 +11,12 @@ export default function EcrituresRecherchePage({ q: qInitial }: { q: string }) {
   const [ecritures, setEcritures] = useState<Ecriture[]>([]);
   const [q, setQ] = useState(qInitial);
   const [periode, setPeriode] = useState("tout");
-  const { du, au } = useMemo(() => bornesPeriode(periode), [periode]);
+  const [du, setDu] = useState(() => bornesPeriode("tout").du);
+  const [ans, setAns] = useState("1");
+  const [auBrut, setAuBrut] = useState(() => bornesPeriode("tout").au);
+  const [futures, setFutures] = useState(true);
+  const au = useMemo(() => plafonnerFutures(auBrut, futures), [auBrut, futures]);
+  const [compte, setCompte] = useState("");
   const [statut, setStatut] = useState("");
   const [tiers, setTiers] = useState("");
   const [cat, setCat] = useState("");
@@ -25,8 +30,9 @@ export default function EcrituresRecherchePage({ q: qInitial }: { q: string }) {
     let filtre = "";
     if (du) filtre += (filtre ? " && " : "") + pb.filter("date >= {:d}", { d: du });
     if (au) filtre += (filtre ? " && " : "") + pb.filter("date <= {:d}", { d: au + " 23:59:59.999Z" });
+    if (compte) filtre += (filtre ? " && " : "") + pb.filter("compte = {:c}", { c: compte });
     setEcritures(await pb.collection("ecritures").getFullList<Ecriture>({ filter: filtre, sort: "-date,-created" }));
-  }, [du, au]);
+  }, [du, au, compte]);
 
   useEffect(() => {
     charger();
@@ -62,7 +68,13 @@ export default function EcrituresRecherchePage({ q: qInitial }: { q: string }) {
         const sc = st.sousCategories.find((x) => x.id === e.sous_categorie)?.nom_court || "";
         const cl = st.classeurs.find((x) => x.id === e.classeur)?.nom_court || "";
         const m = st.modes.find((x) => x.id === e.mode_paiement)?.code || "";
-        const txt = [e.libelle, e.description, e.num_cheque, e.num_facture, t, c, sc, cl, m, euros(e.debit || e.credit)].join(" ").toLowerCase();
+        const vTxt = (e.ventilations || []).map((v) => {
+          const vc = st.categories.find((x) => x.id === v.categorie)?.nom_court || "";
+          const vsc = st.sousCategories.find((x) => x.id === v.sous_categorie)?.nom_court || "";
+          const vcl = st.classeurs.find((x) => x.id === v.classeur)?.nom_court || "";
+          return [v.libelle, vc, vsc, vcl, euros(v.debit || v.credit)].join(" ");
+        }).join(" ");
+        const txt = [e.libelle, e.description, e.num_cheque, e.num_facture, t, c, sc, cl, m, euros(e.debit || e.credit), vTxt].join(" ").toLowerCase();
         if (!txt.includes(qq)) return false;
       }
       return true;
@@ -71,15 +83,23 @@ export default function EcrituresRecherchePage({ q: qInitial }: { q: string }) {
   }, [ecritures, q, statut, tiers, cat, sousCat, classeur, tris, valeursTri, st]);
 
   const totaux = lignes.reduce((t, e) => ({ d: t.d + e.debit, c: t.c + e.credit }), { d: 0, c: 0 });
+  // Solde des écritures « en banque » parmi les lignes affichées (respecte tous les filtres actifs, y compris
+  // « Tous les comptes ») : utile pour suivre ce qui est déjà passé en banque sans être encore rapproché.
+  const soldeBanque = lignes.filter((e) => e.rapprochement === "B").reduce((t, e) => t + e.credit - e.debit, 0);
 
   return (
     <div className="page page-panes">
       <div className="page-head"><h1>Écritures{q ? ` — ${q}` : ""}</h1></div>
       <div className="panes solo">
         <div className="pane">
+          <div className="soldes-entete">
+            <span>Solde en banque <Montant cents={soldeBanque} /></span>
+          </div>
           <div className="filtres">
-            <label className="recherche"><Search size={16} /><input placeholder="Rechercher (libellé, tiers, catégorie…)" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
-            <Sel value={periode} onChange={setPeriode} vide={false} options={PERIODE_OPTIONS} />
+            <label className="recherche"><Search size={16} /><input placeholder="Rechercher (libellé, tiers, catégorie, montant…)" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
+            <SelecteurPeriode periode={periode} depuis={du} ans={ans} au={auBrut} onPeriode={setPeriode} onDepuis={setDu} onAns={setAns} onAu={setAuBrut}
+              futures={futures} onFutures={setFutures} />
+            <Combo value={compte} onChange={setCompte} vide="Tous les comptes" options={st.comptes.map((c) => ({ value: c.id, label: c.nom_court }))} />
             <Sel value={statut} onChange={setStatut} vide="Tous statuts" options={[{ value: "n", label: "Non pointées" }, { value: "B", label: "B — En banque" }, { value: "E", label: "E — En cours" }, { value: "R", label: "R — Rapprochées" }]} />
             <Combo value={tiers} onChange={setTiers} vide="Tous tiers" options={st.tiers.map((t) => ({ value: t.id, label: t.nom }))} />
             <Combo value={cat} onChange={setCat} vide="Toutes catégories" options={st.categories.map((c) => ({ value: c.id, label: c.nom_court }))} />

@@ -291,10 +291,11 @@ routerAdd("GET", "/api/mp/tiers/comptages", (e) => {
   return e.json(200, out);
 }, $apis.requireAuth());
 
-// Nombre d'écritures par catégorie ou sous-catégorie (tous comptes accessibles), pour les référentiels
+// Nombre d'écritures par catégorie, sous-catégorie, compte, classeur ou mode de paiement (tous comptes accessibles), pour les référentiels
 routerAdd("GET", "/api/mp/comptages/{champ}", (e) => {
   const champ = e.request.pathValue("champ");
-  if (champ !== "categorie" && champ !== "sous_categorie") throw new BadRequestError("Champ invalide.");
+  const champsValides = ["categorie", "sous_categorie", "compte", "classeur", "mode_paiement"];
+  if (!champsValides.includes(champ)) throw new BadRequestError("Champ invalide.");
   const acces = "(c.owner = {:u} OR EXISTS (SELECT 1 FROM json_each(c.lecteurs) WHERE value = {:u}) OR EXISTS (SELECT 1 FROM json_each(c.editeurs) WHERE value = {:u}))";
   const rows = arrayOf(new DynamicModel({ v: "", n: 0 }));
   e.app.db().newQuery(`
@@ -376,6 +377,17 @@ routerAdd("POST", "/api/mp/occurrences/{id}/realiser", (e) => {
     ecrId = ec.id;
   });
   return e.json(200, { ok: true, ecriture: ecrId });
+}, $apis.requireAuth());
+
+// Ignorer une occurrence budgétaire : masquée définitivement, sans créer d'écriture
+routerAdd("POST", "/api/mp/occurrences/{id}/ignorer", (e) => {
+  const u = require(`${__hooks}/mp_utils.js`);
+  const occ = e.app.findRecordById("budget_occurrences", e.request.pathValue("id"));
+  if (!u.peutEcrire(e.app, occ.getString("compte"), e.auth.id)) throw new ForbiddenError("Accès refusé.");
+  if (occ.getBool("realisee")) throw new BadRequestError("Occurrence déjà réalisée.");
+  occ.set("ignoree", true);
+  e.app.save(occ);
+  return e.json(200, { ok: true });
 }, $apis.requireAuth());
 
 // Partage d'un compte : liste

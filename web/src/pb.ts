@@ -10,6 +10,7 @@ export interface Compte {
   type: "Courant" | "Epargne"; propriete: "Perso" | "Joint"; cache: boolean;
   solde_initial: number; date_ouverture: string; ordre: number; owner: Id;
   lecteurs: Id[]; editeurs: Id[];
+  periode_defaut: string; periode_defaut_date: string; periode_defaut_date_fin: string; periode_defaut_ans: number;
 }
 export interface Categorie { id: Id; nom_court: string; nom_long: string; couleur: string; icone: string; type: "Depense" | "Revenu"; owner: Id; }
 export interface SousCategorie { id: Id; nom_court: string; nom_long: string; couleur: string; icone: string; categorie: Id; owner: Id; }
@@ -29,7 +30,7 @@ export interface Budget extends Omit<Ecriture, "rapprochement" | "releve" | "ecr
   recurrence: "Aucune" | "Mensuelle" | "Trimestrielle" | "Annuelle";
   date_fin: string; nb_occurrences: number; jour_du_mois: number; mois: number[] | null;
 }
-export interface Occurrence { id: Id; budget: Id; compte: Id; date_prevue: string; debit: number; credit: number; realisee: boolean; ecriture: Id; }
+export interface Occurrence { id: Id; budget: Id; compte: Id; date_prevue: string; debit: number; credit: number; realisee: boolean; ignoree: boolean; ecriture: Id; }
 export interface Releve {
   id: Id; compte: Id; numero: string; date_debut: string; date_fin: string;
   solde_precedent: number; total_debit: number; total_credit: number; solde_final: number;

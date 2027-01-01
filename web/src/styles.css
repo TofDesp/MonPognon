@@ -86,6 +86,10 @@ main { flex: 1; min-width: 0; }
 .liste-simple li:last-child { border-bottom: 0; }
 .liste-simple li.realisee { opacity: .55; }
 .liste-simple select { width: auto; }
+.liste-simple li > input[type="checkbox"] { flex: none; width: 1rem; }
+.liste-simple li > span:empty { flex: none; width: 1rem; }
+.montant-ligne { width: 6.5rem; flex: none; text-align: right; }
+.actions-ligne { display: flex; gap: .35rem; flex: none; }
 .mois-bloc .section-head span { color: var(--muted); font-size: .9rem; }
 
 /* Boutons */
@@ -199,6 +203,11 @@ tr.hors td.date { color: var(--warn); }
 /* Filtres */
 .filtres { display: flex; gap: .5rem; flex-wrap: wrap; }
 .filtres > * { width: auto; flex: 0 1 auto; }
+.periode-champ { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.ans-depuis { display: inline-flex; align-items: center; gap: .35rem; }
+.ans-depuis input { width: 4rem; }
+.periode-perso { display: inline-flex; align-items: center; gap: .35rem; }
+.futures-check { font-size: .85rem; font-weight: 400; }
 .recherche { display: flex; align-items: center; gap: .4rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding-left: .6rem; flex: 1 1 240px !important; color: var(--muted); }
 .recherche input { border: 0; padding-left: 0; }
 .recherche input:focus { outline: none; }

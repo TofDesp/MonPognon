@@ -3,8 +3,9 @@ import { ExternalLink, EyeOff, GripVertical, Plus, Share2, Trash2 } from "lucide
 import { api, centsToInput, dFr, dIso, errMsg, parseEuros, pb, toPbDate } from "../pb";
 import { useStore } from "../store";
 import { compareTri, Erreur, Field, Icone, ICONES, Modal, Montant, Sel, Th, Touche, TriCol, Vide } from "../components/ui";
+import { bornesPeriode, SelecteurPeriode } from "./Compte";
 
-type FType = "text" | "select" | "bool" | "color" | "icone" | "money" | "date" | "rel" | "int" | "code";
+type FType = "text" | "select" | "bool" | "color" | "icone" | "money" | "date" | "rel" | "int" | "code" | "periode";
 interface Champ { name: string; label: string; type: FType; options?: () => { value: string; label: string }[]; liste?: boolean; requis?: boolean; hint?: string; }
 interface Conf { col: string; titre: string; libelle: (r: any) => string; champs: Champ[]; defaut?: () => any; sansOwner?: boolean; }
 
@@ -27,6 +28,7 @@ function useConfs(): Conf[] {
         { name: "date_ouverture", label: "Date d'ouverture", type: "date" },
         { name: "ordre", label: "Ordre d'affichage", type: "int" },
         { name: "cache", label: "Caché", type: "bool", liste: true, hint: "Masqué des listes et des totaux par défaut" },
+        { name: "periode_defaut", label: "Période d'affichage par défaut", type: "periode", hint: "Proposée à l'ouverture de ce compte dans Écritures" },
       ],
     },
     {
@@ -135,6 +137,13 @@ function Formulaire({ conf, initial, onClose }: { conf: Conf; initial: any; onCl
     conf.champs.forEach((c) => {
       if (c.type === "money") o[c.name] = centsToInput(initial[c.name] || 0);
       if (c.type === "date") o[c.name] = dIso(initial[c.name]);
+      if (c.type === "periode") {
+        const ansVal = parseInt(initial[`${c.name}_ans`], 10) || 1;
+        const bornes = bornesPeriode(initial[c.name] || "annee-glissant", dIso(initial[`${c.name}_date`]), ansVal, dIso(initial[`${c.name}_date_fin`]));
+        o[`${c.name}_date`] = bornes.du;
+        o[`${c.name}_date_fin`] = bornes.au;
+        o[`${c.name}_ans`] = String(ansVal);
+      }
     });
     return o;
   });
@@ -155,6 +164,11 @@ function Formulaire({ conf, initial, onClose }: { conf: Conf; initial: any; onCl
       if (c.type === "code") v = String(v || "").toUpperCase();
       if (c.type === "bool") v = !!v;
       data[c.name] = v ?? "";
+      if (c.type === "periode") {
+        data[`${c.name}_date`] = v === "depuis" || v === "personnalisee" ? toPbDate(f[`${c.name}_date`] || "") : "";
+        data[`${c.name}_date_fin`] = v === "personnalisee" ? toPbDate(f[`${c.name}_date_fin`] || "") : "";
+        data[`${c.name}_ans`] = v === "depuis-ans" ? parseInt(f[`${c.name}_ans`]) || 1 : 0;
+      }
     }
     if (!conf.sansOwner && !initial.id) data.owner = st.uid;
     try {
@@ -176,7 +190,7 @@ function Formulaire({ conf, initial, onClose }: { conf: Conf; initial: any; onCl
         {conf.champs.map((c, idx) => {
           const autoFocus = idx === premierChamp;
           return (
-          <Field key={c.name} label={c.label} hint={c.hint} full={c.type === "icone"}>
+          <Field key={c.name} label={c.label} hint={c.hint} full={c.type === "icone" || c.type === "periode"}>
             {c.type === "select" || c.type === "rel" ? (
               <Sel value={f[c.name]} onChange={(v) => set(c.name, v)} options={c.options!()} vide={c.type === "rel" && !c.requis ? "—" : c.type === "rel" ? "Choisir…" : false} autoFocus={autoFocus} />
             ) : c.type === "bool" ? (
@@ -193,6 +207,12 @@ function Formulaire({ conf, initial, onClose }: { conf: Conf; initial: any; onCl
               </div>
             ) : c.type === "date" ? (
               <input type="date" value={f[c.name] || ""} onChange={(e) => set(c.name, e.target.value)} autoFocus={autoFocus} />
+            ) : c.type === "periode" ? (
+              <div className="periode-champ">
+                <SelecteurPeriode periode={f[c.name] || ""} depuis={f[`${c.name}_date`] || ""} ans={f[`${c.name}_ans`] || "1"} au={f[`${c.name}_date_fin`] || ""}
+                  onPeriode={(v) => set(c.name, v)} onDepuis={(v) => set(`${c.name}_date`, v)} onAns={(v) => set(`${c.name}_ans`, v)} onAu={(v) => set(`${c.name}_date_fin`, v)}
+                  videLabel="(Par défaut de l'application : Année glissante)" />
+              </div>
             ) : c.type === "int" ? (
               <input type="number" value={f[c.name] ?? ""} onChange={(e) => set(c.name, e.target.value)} autoFocus={autoFocus} />
             ) : (
@@ -226,6 +246,9 @@ export default function Referentiels() {
   const [comptagesTiers, setComptagesTiers] = useState<Record<string, number>>({});
   const [comptagesCategories, setComptagesCategories] = useState<Record<string, number>>({});
   const [comptagesSousCategories, setComptagesSousCategories] = useState<Record<string, number>>({});
+  const [comptagesComptes, setComptagesComptes] = useState<Record<string, number>>({});
+  const [comptagesClasseurs, setComptagesClasseurs] = useState<Record<string, number>>({});
+  const [comptagesModes, setComptagesModes] = useState<Record<string, number>>({});
   const [tris, setTris] = useState<TriCol[]>([]);
   const conf = confs.find((c) => c.col === onglet)!;
 
@@ -246,11 +269,29 @@ export default function Referentiels() {
     api<Record<string, number>>("/comptages/sous_categorie").then(setComptagesSousCategories).catch(() => setComptagesSousCategories({}));
   }, [onglet, st.sousCategories]);
 
+  useEffect(() => {
+    if (onglet !== "comptes") return;
+    api<Record<string, number>>("/comptages/compte").then(setComptagesComptes).catch(() => setComptagesComptes({}));
+  }, [onglet, st.comptes]);
+
+  useEffect(() => {
+    if (onglet !== "classeurs") return;
+    api<Record<string, number>>("/comptages/classeur").then(setComptagesClasseurs).catch(() => setComptagesClasseurs({}));
+  }, [onglet, st.classeurs]);
+
+  useEffect(() => {
+    if (onglet !== "modes_paiement") return;
+    api<Record<string, number>>("/comptages/mode_paiement").then(setComptagesModes).catch(() => setComptagesModes({}));
+  }, [onglet, st.modes]);
+
   // Colonne "Écritures" : comptage (quand disponible) + lien vers la liste d'écritures correspondante.
   const comptage = (r: any): number | null =>
     onglet === "tiers" ? comptagesTiers[r.id] || 0
       : onglet === "categories" ? comptagesCategories[r.id] || 0
       : onglet === "sous_categories" ? comptagesSousCategories[r.id] || 0
+      : onglet === "comptes" ? comptagesComptes[r.id] || 0
+      : onglet === "classeurs" ? comptagesClasseurs[r.id] || 0
+      : onglet === "modes_paiement" ? comptagesModes[r.id] || 0
       : null;
   const valeurRecherche = (r: any): string =>
     onglet === "tiers" ? r.nom
@@ -258,8 +299,10 @@ export default function Referentiels() {
       : r.nom_court;
   const lienEcritures = (r: any): string =>
     onglet === "comptes" ? `#/compte/${r.id}` : `#/ecritures-recherche/${encodeURIComponent(valeurRecherche(r))}`;
-  const avecComptage = ["tiers", "categories", "sous_categories"].includes(onglet);
+  const avecComptage = ["tiers", "categories", "sous_categories", "comptes", "classeurs", "modes_paiement"].includes(onglet);
   const avecLien = onglet !== "chequiers";
+  const avecNbSousCat = onglet === "categories";
+  const nbSousCategories = (r: any): number => st.sousCategories.filter((sc) => sc.categorie === r.id).length;
 
   async function deplacerCompte(cibleId: string) {
     if (!dragId || dragId === cibleId) return;
@@ -312,12 +355,21 @@ export default function Referentiels() {
       default: return String(v ?? "").toLowerCase();
     }
   };
+  // Ordre par défaut (avant tri manuel) : les sous-catégories se présentent groupées par catégorie.
+  const donneesDefaut = onglet === "sous_categories"
+    ? [...donnees].sort((a, b) => {
+        const ca = (st.categories.find((c) => c.id === a.categorie)?.nom_court || "").toLowerCase();
+        const cb = (st.categories.find((c) => c.id === b.categorie)?.nom_court || "").toLowerCase();
+        return ca.localeCompare(cb, "fr") || String(a.nom_court || "").toLowerCase().localeCompare(String(b.nom_court || "").toLowerCase(), "fr");
+      })
+    : donnees;
   const donneesTriees = onglet !== "comptes" && tris.length
-    ? [...donnees].sort((a, b) => compareTri(a, b, tris, {
+    ? [...donneesDefaut].sort((a, b) => compareTri(a, b, tris, {
         ...Object.fromEntries(conf.champs.filter((c) => c.liste).map((c) => [c.name, (r: any) => valeurTri(c, r)])),
         __comptage: (r: any) => comptage(r) || 0,
+        __nbSousCat: (r: any) => nbSousCategories(r),
       }))
-    : donnees;
+    : donneesDefaut;
 
   return (
     <div className="page page-panes">
@@ -339,7 +391,9 @@ export default function Referentiels() {
                     ? <th key={c.name}>{c.label}</th>
                     : <Th key={c.name} id={c.name} tris={tris} onTri={setTris}>{c.label}</Th>
                 ))}
-                {avecComptage && <Th id="__comptage" tris={tris} onTri={setTris} className="num">Écritures</Th>}{avecLien && <th></th>}{onglet === "comptes" && <th></th>}</tr></thead>
+                {avecNbSousCat && <Th id="__nbSousCat" tris={tris} onTri={setTris} className="num">Sous-catégories</Th>}
+                {avecComptage && (onglet === "comptes" ? <th className="num">Écritures</th> : <Th id="__comptage" tris={tris} onTri={setTris} className="num">Écritures</Th>)}
+                {avecLien && <th></th>}{onglet === "comptes" && <th></th>}</tr></thead>
               <tbody>
                 {donneesTriees.map((r) => {
                   const mien = conf.col !== "comptes" || r.owner === st.uid;
@@ -361,6 +415,7 @@ export default function Referentiels() {
                         </td>
                       )}
                       {conf.champs.filter((c) => c.liste).map((c) => <td key={c.name}>{affiche(c, r)}</td>)}
+                      {avecNbSousCat && <td className="num">{nbSousCategories(r)}</td>}
                       {avecComptage && <td className="num">{comptage(r) ?? 0}</td>}
                       {avecLien && (
                         <td onClick={(e) => e.stopPropagation()}>
