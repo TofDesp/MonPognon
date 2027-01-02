@@ -197,46 +197,21 @@ function ModifierGroupe({ ids, refs, onClose, onSaved }: {
 
 export default function ComptePage({ compteId }: { compteId: string }) {
   const st = useStore();
-  const [id, setId] = useState(compteId || st.compteDefaut || "");
-
-  // Ouverture d'un compte depuis le tableau de bord ou un lien externe : impose ce compte.
-  useEffect(() => { if (compteId) setId(compteId); }, [compteId]);
-
-  // Premier chargement (ou compte affiché supprimé) : compte par défaut, sinon premier compte visible.
-  // Ne doit pas écraser un changement de compte fait via le sélecteur de la liste.
-  useEffect(() => {
-    if (!st.comptes.length) return;
-    setId((cur) => (st.comptes.some((c) => c.id === cur) ? cur : (st.compte(st.compteDefaut) || st.comptes.find((c) => !c.cache) || st.comptes[0])?.id || ""));
-  }, [st.comptes, st.compteDefaut]); // eslint-disable-line react-hooks/exhaustive-deps
+  const compte = st.compte(compteId);
 
   if (!st.comptes.length) return <div className="page"><Vide>Aucun compte. Créez-en un dans <b>Référentiels › Comptes</b>.</Vide></div>;
-
-  const ouvrirNouvelOnglet = (cid: string) => { if (cid) window.open(`#/compte/${cid}`, "_blank"); };
+  if (!compte) return <div className="page"><Vide>Choisissez un compte depuis le tableau de bord.</Vide></div>;
 
   return (
     <div className="page page-panes">
-      <div className="page-head">
-        <h1>Écritures</h1>
-        <div className="tools">
-          <div className="ajouter-liste">
-            <Plus size={16} />
-            <Combo value="" onChange={ouvrirNouvelOnglet} vide={false} placeholder="Ouvrir une liste dans un nouvel onglet…"
-              accessKey="l" title="Ouvrir une liste dans un nouvel onglet (Alt+L)"
-              options={st.comptes.map((c) => ({ value: c.id, label: c.nom_court }))} />
-          </div>
-        </div>
-      </div>
       <div className="panes solo">
-        <ComptePanel compteId={id} choixCompte={st.comptes} onChangerCompte={setId} />
+        <ComptePanel compteId={compteId} />
       </div>
     </div>
   );
 }
 
-function ComptePanel({ compteId, choixCompte, onChangerCompte }: {
-  compteId: string; choixCompte: { id: string; nom_court: string; cache: boolean; owner: string }[];
-  onChangerCompte: (id: string) => void;
-}) {
+function ComptePanel({ compteId }: { compteId: string }) {
   const st = useStore();
   const compte = st.compte(compteId);
   const id = compte?.id || "";
@@ -281,38 +256,43 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte }: {
 
   useEffect(() => setSelection(new Set()), [id]);
 
+  // Chargement déclenché uniquement à l'ouverture du compte, au clic sur « Rechercher » (ou à un
+  // changement détecté en temps réel) — jamais automatiquement à chaque modification de la période,
+  // ce qui serait coûteux dès qu'il y a beaucoup d'écritures.
   const charger = useCallback(async () => {
     if (!id) return;
+    if (!du || periode === "tout") {
+      setSoldeDepart(compte?.solde_initial || 0);
+    } else {
+      try { setSoldeDepart((await api<{ solde: number }>(`/comptes/${id}/solde-avant?avant=${du}`)).solde); }
+      catch { setSoldeDepart(compte?.solde_initial || 0); }
+    }
     let filtre = pb.filter("compte = {:c}", { c: id });
     if (du) filtre += " && " + pb.filter("date >= {:d}", { d: du });
     if (au) filtre += " && " + pb.filter("date <= {:d}", { d: au + " 23:59:59.999Z" });
-    const l = await pb.collection("ecritures").getFullList<Ecriture>({ filter: filtre, sort: "date,created" });
+    // batch plus large que la valeur par défaut (1000) : moins d'allers-retours réseau quand le
+    // compte a beaucoup d'écritures.
+    const l = await pb.collection("ecritures").getFullList<Ecriture>({ filter: filtre, sort: "date,created", batch: 5000 });
     setEcritures(l);
     setSelection((s) => new Set([...s].filter((sid) => l.some((e) => e.id === sid))));
-  }, [id, du, au]);
+  }, [id, du, au, periode, compte?.solde_initial]);
 
-  // Solde cumulé juste avant le début de la période affichée (évite de charger tout l'historique
-  // pour calculer le solde progressif quand on ne voit qu'une fenêtre récente).
+  // Toujours appeler la version la plus à jour de charger() (dates/période courantes) depuis l'abonnement
+  // temps réel ci-dessous, sans pour autant le réabonner (et donc sans recharger) à chaque changement de filtre.
+  const chargerRef = useRef(charger);
+  chargerRef.current = charger;
+
   useEffect(() => {
     if (!id) return;
-    if (!du || periode === "tout") { setSoldeDepart(compte?.solde_initial || 0); return; }
-    let actif = true;
-    api<{ solde: number }>(`/comptes/${id}/solde-avant?avant=${du}`)
-      .then((r) => { if (actif) setSoldeDepart(r.solde); })
-      .catch(() => { if (actif) setSoldeDepart(compte?.solde_initial || 0); });
-    return () => { actif = false; };
-  }, [id, du, periode, compte?.solde_initial]);
-
-  useEffect(() => {
-    charger();
+    chargerRef.current();
     let t: any;
     let unsub: (() => void) | null = null;
     let fini = false;
     pb.collection("ecritures").subscribe("*", (e: any) => {
-      if (e.record.compte === id || e.action === "delete") { clearTimeout(t); t = setTimeout(charger, 250); }
+      if (e.record.compte === id || e.action === "delete") { clearTimeout(t); t = setTimeout(() => chargerRef.current(), 250); }
     }).then((u) => { if (fini) u(); else unsub = u; }).catch(() => {});
     return () => { fini = true; clearTimeout(t); unsub?.(); };
-  }, [charger, id]);
+  }, [id]);
 
   const valeursTri = useMemo(() => ({
     date: (e: any) => e.date,
@@ -394,8 +374,7 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte }: {
     <div className="pane">
       <div className="pane-head">
         <div className="titre-select">
-          <Combo value={id} onChange={onChangerCompte} vide={false}
-            options={choixCompte.map((c) => ({ value: c.id, label: c.nom_court + (c.cache ? " (caché)" : "") + (c.owner !== st.uid ? " (partagé)" : "") }))} />
+          <h1 className="titre-compte">{compte.nom_court}{compte.cache ? " (caché)" : ""}{compte.owner !== st.uid ? " (partagé)" : ""}</h1>
         </div>
         <div className="tools">
           <button className="icon-btn" accessKey="x" title="Exporter en CSV (Alt+X)" onClick={exporter}><Download size={18} /></button>
@@ -418,6 +397,10 @@ function ComptePanel({ compteId, choixCompte, onChangerCompte }: {
         <Combo value={sousCat} onChange={setSousCat} vide="Toutes sous-catégories"
           options={refs.sousCategories.map((sc) => ({ value: sc.id, label: `${refs.categories.find((c) => c.id === sc.categorie)?.nom_court || ""} › ${sc.nom_court}` }))} />
         <Combo value={classeur} onChange={setClasseur} vide="Tous classeurs" options={refs.classeurs.map((c) => ({ value: c.id, label: c.nom_court }))} />
+      </div>
+      <div className="actions">
+        <span className="spacer" />
+        <button className="btn primary" accessKey="r" title="Rechercher (Alt+R)" onClick={charger}><Search size={16} /> Rechercher<Touche lettre="R" /></button>
       </div>
 
       {selection.size > 0 && (

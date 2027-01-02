@@ -69,7 +69,7 @@ onRecordUpdateRequest((e) => {
 }, "ecritures", "budget", "releves", "chequiers", "budget_occurrences");
 
 // =====================================================================
-// Écritures : propriétaire, montants, ventilations, chèques, verrou relevé
+// Écritures : propriétaire, montants, ventilations, chèques, verrou relevé (création/suppression)
 // =====================================================================
 onRecordCreate((e) => {
   const u = require(`${__hooks}/mp_utils.js`);
@@ -120,11 +120,8 @@ onRecordCreate((e) => {
 onRecordUpdate((e) => {
   const u = require(`${__hooks}/mp_utils.js`);
   const r = e.record;
-  const o = r.original();
-  const lock = (relId) => relId && e.app.findRecordById("releves", relId).getBool("rapproche");
-  if (lock(o.getString("releve")) || lock(r.getString("releve"))) {
-    throw new BadRequestError("Cette écriture appartient à un relevé rapproché : annulez le rapprochement pour la modifier.");
-  }
+  // Une écriture rapprochée reste modifiable (correction d'un tiers, d'une catégorie...) ; seule sa
+  // suppression reste bloquée tant que le relevé n'a pas été annulé (voir onRecordDelete ci-dessous).
   r.set("owner", e.app.findRecordById("comptes", r.getString("compte")).getString("owner"));
   u.controleMontants(r);
   if (r.getString("compte_destinataire") === r.getString("compte")) {

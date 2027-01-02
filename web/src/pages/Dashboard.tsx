@@ -4,7 +4,7 @@ import { addMonths, api, debutDeMois, dFr, finDeMois, MOIS, Occurrence, pb, Sold
 import { useStore } from "../store";
 import { Icone, Montant, Vide } from "../components/ui";
 
-export default function Dashboard({ ouvrirCompte }: { ouvrirCompte: (id: string) => void }) {
+export default function Dashboard() {
   const st = useStore();
   const [horizon, setHorizon] = useState(finDeMois());
   const [projetes, setProjetes] = useState<Record<string, Solde>>({});
@@ -66,7 +66,9 @@ export default function Dashboard({ ouvrirCompte }: { ouvrirCompte: (id: string)
           {comptes.map((c) => {
             const s = st.soldes[c.id];
             return (
-              <button key={c.id} className={"carte compte" + (c.cache ? " cache" : "")} onClick={() => ouvrirCompte(c.id)}>
+              // <a href="#/..."> plutôt qu'un bouton : Ctrl/Cmd+clic (ou clic molette) ouvre la liste
+              // des écritures de ce compte dans un nouvel onglet, comme pour tout lien.
+              <a key={c.id} href={`#/compte/${c.id}`} className={"carte compte" + (c.cache ? " cache" : "")}>
                 <div className="compte-titre">
                   <b>{c.nom_court}</b>
                   {c.owner !== st.uid && <span className="tag" title="Compte partagé avec vous"><Users size={12} /> partagé</span>}
@@ -77,7 +79,7 @@ export default function Dashboard({ ouvrirCompte }: { ouvrirCompte: (id: string)
                   <span>Pointé <Montant cents={s?.pointe || 0} /></span>
                   <span>Projeté <Montant cents={projetes[c.id]?.projete || 0} /></span>
                 </div>
-              </button>
+              </a>
             );
           })}
           <div className="carte total">

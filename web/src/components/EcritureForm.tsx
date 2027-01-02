@@ -43,14 +43,15 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [prochainCheque, setProchainCheque] = useState("");
-  // Verrou réel : une écriture n'est bloquée en modification que si elle appartient à un relevé déjà
-  // rapproché (même règle que côté serveur). Tant que ce n'est pas le cas, on suppose verrouillé par
-  // prudence (pas de flash d'un formulaire éditable qui se bloque juste après).
+  // Une écriture reste modifiable même une fois rapprochée (correction d'un tiers, d'une catégorie...).
+  // Seule sa suppression reste bloquée tant que le relevé lié n'a pas été annulé (même règle que côté
+  // serveur). Tant qu'on ne l'a pas encore vérifié, on suppose verrouillé par prudence (pas de bouton
+  // Supprimer qui apparaît puis disparaît juste après).
   const [releveVerrou, setReleveVerrou] = useState(!!i.releve);
 
   const refs = st.refsDe(f.compte);
   const set = (k: string, v: any) => setF((p) => ({ ...p, [k]: v }));
-  const verrouille = mode === "ecriture" && releveVerrou;
+  const releveRapproche = mode === "ecriture" && releveVerrou;
   const modeChoisi = refs.modes.find((m) => m.id === f.mode_paiement);
   const estVirement = modeChoisi?.code === "VIR";
   const nomLongCompte = (cid: string) => { const c = st.comptes.find((x) => x.id === cid); return c?.nom_long || c?.nom_court || ""; };
@@ -166,8 +167,8 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
 
   return (
     <Modal titre={titre} onClose={onClose} large>
-      {verrouille && <div className="info">Écriture rapprochée : annulez le rapprochement du relevé pour la modifier.</div>}
-      <fieldset disabled={verrouille || busy} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); enregistrer(); } }}>
+      {releveRapproche && <div className="info">Écriture rapprochée : modifiable, mais sa suppression nécessite d'annuler le rapprochement du relevé.</div>}
+      <fieldset disabled={busy} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); enregistrer(); } }}>
         <div className="grid">
           <Field label="Compte">
             <Sel value={f.compte} onChange={(v) => setF((p) => ({
@@ -328,10 +329,10 @@ export default function EcritureForm({ mode, initial, compteDefaut, onClose, onS
       </fieldset>
       <Erreur msg={err} />
       <div className="actions">
-        {i.id && !verrouille && <button className="btn danger" onClick={supprimer}><Trash2 size={16} /> Supprimer</button>}
+        {i.id && !releveRapproche && <button className="btn danger" onClick={supprimer}><Trash2 size={16} /> Supprimer</button>}
         <span className="spacer" />
         <button className="btn ghost" accessKey="a" title="Annuler (Alt+A)" onClick={onClose}>Annuler<Touche lettre="A" /></button>
-        {!verrouille && <button className="btn primary" accessKey="s" title="Enregistrer (Alt+S)" onClick={enregistrer} disabled={busy}>Enregistrer<Touche lettre="S" /></button>}
+        <button className="btn primary" accessKey="s" title="Enregistrer (Alt+S)" onClick={enregistrer} disabled={busy}>Enregistrer<Touche lettre="S" /></button>
       </div>
     </Modal>
   );

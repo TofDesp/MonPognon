@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { activiteEnCours, surActivite } from "../pb";
 import {
   X, ShoppingCart, Home, Car, HeartPulse, PartyPopper, Landmark, Shapes, Briefcase, PiggyBank, Utensils,
   Fuel, Train, Plane, Shirt, Gift, GraduationCap, Baby, Dog, Phone, Wifi, Zap, Droplets, Flame, Wrench,
@@ -22,6 +23,25 @@ export const ICONES: Record<string, React.ComponentType<any>> = {
 export function Icone({ nom, couleur, size = 16 }: { nom?: string; couleur?: string; size?: number }) {
   const C = ICONES[nom || ""] || Tag;
   return <C size={size} color={couleur || "currentColor"} aria-hidden />;
+}
+
+/** Fine barre de progression en haut de l'écran, affichée dès qu'une requête met plus de 300ms
+ *  (un léger délai évite qu'elle clignote sur les requêtes rapides). */
+export function BarreActivite() {
+  const [actif, setActif] = useState(false);
+  useEffect(() => {
+    let attente: any = null;
+    return surActivite(() => {
+      if (activiteEnCours()) {
+        if (!attente) attente = setTimeout(() => setActif(true), 300);
+      } else {
+        clearTimeout(attente); attente = null;
+        setActif(false);
+      }
+    });
+  }, []);
+  if (!actif) return null;
+  return <div className="barre-activite" aria-hidden />;
 }
 
 export function Modal({ titre, onClose, children, large }: { titre: string; onClose: () => void; children: React.ReactNode; large?: boolean }) {

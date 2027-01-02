@@ -3,6 +3,25 @@ import PocketBase from "pocketbase";
 export const pb = new PocketBase(window.location.origin);
 pb.autoCancellation(false);
 
+// ---------- Indicateur d'activité réseau ----------
+// Une requête qui prend un peu de temps ne doit jamais donner l'impression que l'appli est figée :
+// on compte les requêtes en cours pour piloter un témoin global (voir BarreActivite dans ui.tsx).
+type Ecouteur = () => void;
+const ecouteursActivite = new Set<Ecouteur>();
+let requetesEnCours = 0;
+function notifierActivite() { ecouteursActivite.forEach((e) => e()); }
+export function surActivite(ecouteur: Ecouteur): () => void {
+  ecouteursActivite.add(ecouteur);
+  return () => ecouteursActivite.delete(ecouteur);
+}
+export function activiteEnCours() { return requetesEnCours > 0; }
+
+const fetchOrigine = window.fetch.bind(window);
+window.fetch = ((...args: Parameters<typeof fetch>) => {
+  requetesEnCours++; notifierActivite();
+  return fetchOrigine(...args).finally(() => { requetesEnCours--; notifierActivite(); });
+}) as typeof fetch;
+
 // ---------- Types ----------
 export type Id = string;
 export interface Compte {
